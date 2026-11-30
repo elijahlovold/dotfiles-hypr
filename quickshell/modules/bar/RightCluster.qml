@@ -4,9 +4,15 @@ import qs.modules.bambu
 
 // Mirrors the old i3status-rust config.toml (full) / config_short.toml
 // (short) split, now grouped into pills by rough category instead of one
-// flat row: Media / Tasks / System / Connectivity / Status / Clock / Tray.
+// flat row: Media / Tasks / System / Connectivity / Status / Time / Date /
+// Tray.
 // Per-widget full/short gating is preserved exactly as it was before the
 // regroup (see comments) even though several are currently disabled.
+//
+// Every gated Loader also sets `visible: active`: a Loader keeps its last
+// item's size after deactivating, so when `full` flips true->false (a
+// screen that is briefly landscape on hotplug, then portrait) the dead
+// Loaders would otherwise leave empty gaps in the Row.
 Row {
     id: root
 
@@ -25,6 +31,7 @@ Row {
 
         Loader {
             active: root.full
+            visible: active
             sourceComponent: Pill {
                 Separator { visible: musicWidget.visible }
                 Ambiance {
@@ -40,6 +47,7 @@ Row {
     // instead of putting it here, or it'll disappear from the short bar).
     Loader {
         active: root.full
+        visible: active
         sourceComponent: Pill {
             Homelab {}
         }
@@ -84,6 +92,7 @@ Row {
         Separator {}
         Loader {
             active: root.full
+            visible: active
             sourceComponent: Row {
                 spacing: 10
                 Bluetooth {}
@@ -96,6 +105,7 @@ Row {
     // Structural theme
     Loader {
         active: root.full
+        visible: active
         sourceComponent: Pill {
             ThemeSwitcherWidget {}
             Separator {}
@@ -107,11 +117,13 @@ Row {
         }
     }
 
-    // Clock
+    // Time - countdown timers ride along with the clock
     Pill {
         Timers {}
         Separator {}
-        Clock {
+        Clock {}
+        Separator {}
+        Today {
             full: root.full
         }
     }
@@ -119,6 +131,7 @@ Row {
     // Tray
     Loader {
         active: root.showTray
+        visible: active
         sourceComponent: Pill {
             Tray {}
             Separator {}

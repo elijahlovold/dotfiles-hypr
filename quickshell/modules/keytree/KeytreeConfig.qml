@@ -66,7 +66,7 @@ Singleton {
         // truss   - crane-boom lattice, two chords + zigzag web
         // helix   - twisting DNA strands with rungs (animated, GPU shader)
         // tesla   - flickering glowing discharge arcs (animated, GPU shader)
-        style: "laced",
+        style: "galaxy",
         tone: "connector",         // any Theme color property, e.g. "centerDot"
         opacity: 0.8,
         lineWidth: 1.5,
@@ -117,11 +117,13 @@ Singleton {
           icon: "   ",
           children: {
             "a": { icon: "  ", label: "Android", cmd: "android-studio" },
+            "c": { icon: "  ", label: "Inkscape",cmd: "inkscape" },
             "t": { icon: "Q  ", label: "Qt Designer", cmd: "designer6" },
             "b": { icon: "  ", label: "Blender", cmd: "blender" },
+            "f": { icon: "I  ", label: "FreeCad", cmd: "freecad" },
             "g": { icon: "  ", label: "Godot",   cmd: "godot" },
-            "k": { icon: "  ", label: "Inkscape",cmd: "inkscape" },
             "i": { icon: "  ", label: "Gimp",    cmd: "gimp" },
+            "k": { icon: "  ", lable: "Kicad",   cmd: "kicad" },
             "l": { icon: "󰐋  ", label: "LTSpice", cmd: "ltspice" },
             "o": { icon: "  ", label: "OBS",     cmd: "obs" },
             "p": { icon: "󰙜  ", label: "Putty",   cmd: "putty" },
@@ -228,6 +230,7 @@ Singleton {
         "b": { icon: "  ", label: "Bambu",          popup: "bambu" },
         "c": { icon: "  ", label: "Calendar",       popup: "calendar" },
         "d": { icon: "  ", label: "Drives",         popup: "drives" },
+        "k": { icon: "󰥔  ", label: "Clock",          popup: "clock" },
         "e": { icon: "  ", label: "Serial",         popup: "serial" },
         "m": { icon: "  ", label: "System monitor", popup: "sysmon" },
         "i": { icon: "  ", label: "Wi-Fi",          popup: "wifi" },

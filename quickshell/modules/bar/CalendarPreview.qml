@@ -5,7 +5,7 @@ import Quickshell.Io
 import qs.modules.theme
 import qs.modules.overlay
 
-// Month-grid popup, right-click-toggled open from Clock.qml. Same pipeline
+// Month-grid popup, right-click-toggled open from Today.qml. Same pipeline
 // as MusicPreview.qml: the calendar grid itself is pure QML/JS (Date math),
 // no script needed - only clicking a day to open/create its Obsidian daily
 // note shells out, since that's a real filesystem+URI-scheme action.
