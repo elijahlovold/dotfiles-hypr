@@ -1,0 +1,440 @@
+#!/usr/bin/python3
+"""Status of the AI coding agents (Claude Code CLIs) running on this machine,
+for the quickshell Agents pill.
+
+    hypr-agents watch <sessions-dir>   NDJSON: one snapshot line per change
+    hypr-agents list <sessions-dir>    one snapshot, then exit
+    hypr-agents focus <host-pid>       focus the terminal window running it
+    hypr-agents notify <host-pid> <app> <urgency> <summary> <body>
+                                       notification with a Focus action; see
+                                       cmd_notify
+
+Snapshot: {"v": 1, "agents": [{id, harness, name, cwd, state, rawState,
+detail, since, startedAt, hostPid}, ...]}. `state` is the harness-neutral
+working | needs_input | idle | unknown; everything Claude-specific lives in
+claude_record(), so another harness is another reader feeding the same
+records.
+
+Claude Code writes ~/.claude/sessions/<pid>.json per running CLI and keeps
+`status` current (busy | shell | waiting | idle, `waitingFor` while a dialog
+is open). It's an undocumented internal file: unknown values come through as
+state "unknown" rather than breaking anything.
+
+The CLIs run in bwrap sandboxes, each in its own PID namespace, so the `pid`
+in the file is namespace-local. procStart (field 22 of /proc/<pid>/stat,
+boot-relative, the same in every namespace) plus the innermost NSpid finds
+the host process; a session whose process is gone is dropped, which covers
+files left behind by a crash.
+
+Event-driven, no polling: inotify on the sessions dir (and its parent until
+the dir exists) plus a pidfd per live CLI, so a crash shows up the moment the
+process exits. Rewrites that don't change a record (heartbeats) print
+nothing, and real changes are capped at one snapshot per MIN_GAP, so a burst
+of writes can't flood the bar or its notifications.
+"""
+
+import ctypes
+import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
+
+HARNESS = "claude-code"
+# Minimum seconds between snapshots in `watch` (see Watcher.run).
+MIN_GAP = 0.1
+
+# ── Claude Code session files ──────────────────────────────────────────────
+
+CLAUDE_STATES = {
+    "busy": "working",
+    "shell": "working",
+    "waiting": "needs_input",
+    "idle": "idle",
+}
+# Pre-warmed spare processes and the background daemon aren't agents.
+CLAUDE_KINDS = {"interactive", "bg"}
+
+
+def claude_record(d):
+    """A session file's JSON as a normalized record, or None to skip it."""
+    if not isinstance(d, dict) or d.get("spare") is True:
+        return None
+    if d.get("kind", "interactive") not in CLAUDE_KINDS:
+        return None
+    pid, start = d.get("pid"), d.get("procStart")
+    if not isinstance(pid, int):
+        return None
+    raw = d.get("status") if isinstance(d.get("status"), str) else ""
+    return {
+        # Per CLI process, not per conversation: /clear and /resume swap
+        # sessionId under the same running agent.
+        "id": f"{HARNESS}/{start}-{pid}",
+        "harness": HARNESS,
+        "name": d.get("name") or os.path.basename(d.get("cwd") or "") or str(pid),
+        "cwd": d.get("cwd") or "",
+        "state": CLAUDE_STATES.get(raw, "unknown"),
+        "rawState": raw,
+        "detail": d.get("waitingFor") or "",
+        "since": d.get("statusUpdatedAt") or d.get("updatedAt") or d.get("startedAt") or 0,
+        "startedAt": d.get("startedAt") or 0,
+        "_pid": pid,
+        "_procStart": str(start) if start is not None else None,
+        "_ns": _pidns_inode(d.get("pidDomain")),
+    }
+
+
+def _pidns_inode(domain):
+    # "linux:<boot-id>:pid:[4026533490]"
+    if isinstance(domain, str) and domain.endswith("]") and "[" in domain:
+        return domain[domain.rindex("[") + 1:-1]
+    return None
+
+
+def read_sessions(sessions_dir):
+    out = []
+    try:
+        names = os.listdir(sessions_dir)
+    except OSError:
+        return out
+    for name in names:
+        if not (name.endswith(".json") and name[:-5].isdigit()):
+            continue
+        try:
+            with open(os.path.join(sessions_dir, name)) as f:
+                rec = claude_record(json.load(f))
+        except (OSError, ValueError):
+            continue  # mid-write or just removed; the next event rereads it
+        if rec:
+            out.append(rec)
+    return out
+
+
+# ── Host processes ─────────────────────────────────────────────────────────
+
+
+def proc_start(hpid):
+    try:
+        with open(f"/proc/{hpid}/stat") as f:
+            # comm can hold spaces/parens; fields resume after the last ')'.
+            return f.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def proc_status(hpid):
+    out = {}
+    try:
+        with open(f"/proc/{hpid}/status") as f:
+            for line in f:
+                k, _, v = line.partition(":")
+                out[k] = v.split()
+    except OSError:
+        pass
+    return out
+
+
+def find_host_pid(rec):
+    """Host pid of the record's process: same start time, innermost NSpid
+    equal to the file's pid, and (when known) the same PID namespace."""
+    start = rec["_procStart"]
+    if start is None:
+        return None
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or proc_start(entry) != start:
+            continue
+        nspid = proc_status(entry).get("NSpid") or []
+        if not nspid or nspid[-1] != str(rec["_pid"]):
+            continue
+        if rec["_ns"]:
+            try:
+                if os.readlink(f"/proc/{entry}/ns/pid") != f"pid:[{rec['_ns']}]":
+                    continue
+            except OSError:
+                continue
+        return int(entry)
+    return None
+
+
+def ancestors(hpid):
+    chain, seen = [], set()
+    while hpid and hpid > 1 and hpid not in seen:
+        seen.add(hpid)
+        chain.append(hpid)
+        ppid = proc_status(hpid).get("PPid")
+        hpid = int(ppid[0]) if ppid else 0
+    return chain
+
+
+# ── inotify (ctypes, no third-party deps) ──────────────────────────────────
+
+IN_MODIFY = 0x002
+IN_CLOSE_WRITE = 0x008
+IN_MOVED_FROM = 0x040
+IN_MOVED_TO = 0x080
+IN_CREATE = 0x100
+IN_DELETE = 0x200
+IN_DELETE_SELF = 0x400
+IN_MOVE_SELF = 0x800
+IN_NONBLOCK = 0o4000
+IN_CLOEXEC = 0o2000000
+
+_libc = ctypes.CDLL(None, use_errno=True)
+
+
+class Inotify:
+    def __init__(self):
+        self.fd = _libc.inotify_init1(IN_NONBLOCK | IN_CLOEXEC)
+        if self.fd < 0:
+            raise OSError(ctypes.get_errno(), "inotify_init1")
+        self.wds = []
+
+    def reset(self):
+        for wd in self.wds:
+            _libc.inotify_rm_watch(self.fd, wd)
+        self.wds = []
+
+    def add(self, path, mask):
+        wd = _libc.inotify_add_watch(self.fd, os.fsencode(path), mask)
+        if wd >= 0:
+            self.wds.append(wd)
+        return wd >= 0
+
+    def drain(self):
+        try:
+            while os.read(self.fd, 65536):
+                pass
+        except BlockingIOError:
+            pass
+
+
+# ── Watcher ────────────────────────────────────────────────────────────────
+
+
+class Watcher:
+    def __init__(self, sessions_dir, liveness=True):
+        self.dir = os.path.abspath(os.path.expanduser(sessions_dir))
+        self.liveness = liveness
+        self.host = {}  # record id -> host pid (validated by start time)
+        self.dead = set()  # record ids whose process is gone for good
+        self.pidfds = {}  # host pid -> pidfd
+        self.ino = Inotify()
+        self.watching_dir = False
+        self.last = None
+
+    def arm(self):
+        """Watch the sessions dir, or the nearest existing ancestor until it
+        appears (fresh install, or ~/claude not mounted yet)."""
+        self.ino.reset()
+        mask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_CREATE | IN_DELETE | IN_MODIFY | IN_DELETE_SELF | IN_MOVE_SELF
+        self.watching_dir = self.ino.add(self.dir, mask)
+        if not self.watching_dir:
+            parent = os.path.dirname(self.dir)
+            while parent != "/" and not self.ino.add(parent, IN_CREATE | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF):
+                parent = os.path.dirname(parent)
+
+    def resolve(self, rec):
+        rid = rec["id"]
+        if rid in self.dead:
+            return None
+        hpid = self.host.get(rid)
+        if hpid is None or proc_start(hpid) != rec["_procStart"]:
+            hpid = find_host_pid(rec)
+        if hpid is None:
+            self.host.pop(rid, None)
+            self.dead.add(rid)
+            return None
+        self.host[rid] = hpid
+        return hpid
+
+    def snapshot(self):
+        agents = []
+        live = set()
+        for rec in read_sessions(self.dir):
+            hpid = None
+            if self.liveness:
+                hpid = self.resolve(rec)
+                if hpid is None:
+                    continue
+                live.add(hpid)
+            rec = {k: v for k, v in rec.items() if not k.startswith("_")}
+            rec["hostPid"] = hpid
+            agents.append(rec)
+        # pidfds for exactly the live processes.
+        for hpid in list(self.pidfds):
+            if hpid not in live:
+                os.close(self.pidfds.pop(hpid))
+        for hpid in live - self.pidfds.keys():
+            try:
+                self.pidfds[hpid] = os.pidfd_open(hpid)
+            except OSError:
+                pass  # already gone; the next scan drops it
+        agents.sort(key=lambda a: (a["startedAt"], a["id"]))
+        return {"v": 1, "agents": agents}
+
+    def emit(self):
+        snap = json.dumps(self.snapshot(), separators=(",", ":"), sort_keys=True)
+        if snap != self.last:
+            self.last = snap
+            sys.stdout.write(snap + "\n")
+            sys.stdout.flush()
+
+    def run(self):
+        self.arm()
+        self.emit()
+        last_emit = time.monotonic()
+        dirty = False
+        while True:
+            fds = [self.ino.fd, *self.pidfds.values()]
+            # Rate cap: the first change goes out at once; changes within
+            # MIN_GAP of it are folded into one rescan when the gap is up.
+            # Snapshots are whole, so only intermediate states are skipped -
+            # a status flapping faster than this never reaches the bar.
+            timeout = max(0.0, last_emit + MIN_GAP - time.monotonic()) if dirty else None
+            poller = select.poll()
+            for fd in fds:
+                poller.register(fd, select.POLLIN)
+            # No events asked for: a pipe's write end still reports POLLERR
+            # once the reader (the shell) is gone, so we exit with it rather
+            # than lingering until the next write fails.
+            poller.register(sys.stdout.fileno(), 0)
+            events = poller.poll(None if timeout is None else timeout * 1000)
+            if any(fd == sys.stdout.fileno() for fd, _ in events):
+                return
+            ready = [fd for fd, _ in events]
+            if not ready:
+                dirty = False
+                self.emit()
+                last_emit = time.monotonic()
+                continue
+            if self.ino.fd in ready:
+                self.ino.drain()
+                if not self.watching_dir or not os.path.isdir(self.dir):
+                    self.arm()
+            for hpid, fd in list(self.pidfds.items()):
+                if fd in ready:
+                    os.close(self.pidfds.pop(hpid))
+                    for rid, h in list(self.host.items()):
+                        if h == hpid:
+                            self.host.pop(rid)
+                            self.dead.add(rid)
+            if time.monotonic() - last_emit >= MIN_GAP:
+                dirty = False
+                self.emit()
+                last_emit = time.monotonic()
+            else:
+                dirty = True
+
+
+# ── Hyprland ───────────────────────────────────────────────────────────────
+
+
+def hyprctl_json(*args):
+    try:
+        return json.loads(subprocess.run(["hyprctl", "-j", *args], capture_output=True, text=True, timeout=3).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def window_for(hpid):
+    """Address of the Hyprland window whose process is the nearest ancestor
+    of `hpid` (the terminal the CLI runs in)."""
+    clients = hyprctl_json("clients") or []
+    by_pid = {}
+    for c in clients:
+        by_pid.setdefault(c.get("pid"), c.get("address"))
+    for p in ancestors(hpid):
+        if p in by_pid:
+            return by_pid[p]
+    return None
+
+
+def is_focused(hpid):
+    active = hyprctl_json("activewindow") or {}
+    return active.get("pid") in ancestors(hpid)
+
+
+def cmd_focus(hpid):
+    addr = window_for(hpid)
+    if not addr:
+        print(f"no window found for pid {hpid}", file=sys.stderr)
+        return 1
+    # This Hyprland runs the Lua config provider: `hyprctl dispatch` takes
+    # a Lua dispatcher expression, and the legacy `focuswindow` is gone.
+    r = subprocess.run(["hyprctl", "dispatch", f"hl.dsp.focus({{ window = 'address:{addr}' }})"],
+                       capture_output=True, text=True)
+    out = (r.stdout + r.stderr).strip()
+    if r.returncode != 0 or (out and out != "ok"):
+        print(f"hyprctl: {out}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_notify(hpid, app, urgency, summary, body):
+    """Send a notification with a Focus action and own it until it's done
+    with: clicking it focuses the agent's terminal, and EOF on stdin (the
+    caller closing it, or dying) withdraws it. Skipped while the agent's
+    terminal is the focused window."""
+    if hpid and is_focused(hpid):
+        return 0
+    child = subprocess.Popen(
+        ["notify-send", "-p", "-a", app, "-u", urgency, "-A", "default=Focus", summary, body],
+        stdout=subprocess.PIPE, text=True)
+    notif_id = None
+
+    def withdraw(*_):
+        if child.poll() is None:
+            if notif_id is not None:
+                subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+                                "--object-path", "/org/freedesktop/Notifications",
+                                "--method", "org.freedesktop.Notifications.CloseNotification", str(notif_id)],
+                               capture_output=True)
+            child.terminate()
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, withdraw)
+    stdin_open = True
+    buf = ""
+    while True:
+        fds = [child.stdout] + ([sys.stdin] if stdin_open else [])
+        ready, _, _ = select.select(fds, [], [])
+        if sys.stdin in ready and not os.read(sys.stdin.fileno(), 4096):
+            stdin_open = False
+            withdraw()
+        if child.stdout in ready:
+            line = child.stdout.readline()
+            if not line:
+                break  # closed: expired, dismissed or replaced
+            line = line.strip()
+            if notif_id is None and line.isdigit():
+                notif_id = int(line)
+            elif line == "default" and hpid:
+                cmd_focus(hpid)
+    child.wait()
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[0] in ("watch", "list"):
+        liveness = "--no-liveness" not in argv
+        w = Watcher(argv[1], liveness=liveness)
+        if argv[0] == "list":
+            print(json.dumps(w.snapshot()))
+            return 0
+        try:
+            w.run()
+        except (BrokenPipeError, KeyboardInterrupt):
+            pass
+        return 0
+    if len(argv) == 2 and argv[0] == "focus":
+        return cmd_focus(int(argv[1]))
+    if len(argv) == 6 and argv[0] == "notify":
+        return cmd_notify(int(argv[1] or 0), *argv[2:])
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -60,6 +60,16 @@ Row {
         Bambu {}
     }
 
+    // AI coding agents - collapses to nothing with none running. The
+    // condition lives on the Pill, not the widget: a Pill hides itself
+    // when its Row is empty, and a Row skips children that are hidden
+    // through an ancestor, so a widget that starts hidden can never bring
+    // its own Pill back.
+    Pill {
+        visible: AgentsState.agents.length > 0
+        Agents {}
+    }
+
     Pill {
         Stator {}
     }

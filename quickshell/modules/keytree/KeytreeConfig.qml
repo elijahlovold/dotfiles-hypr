@@ -227,6 +227,7 @@ Singleton {
       // `popup: "<name>"` summons it in-process: floating, or docked on the
       // bar with Shift held.
       "popups": {
+        "a": { icon: "󰚩  ", label: "Agents",         popup: "agents" },
         "b": { icon: "  ", label: "Bambu",          popup: "bambu" },
         "c": { icon: "  ", label: "Calendar",       popup: "calendar" },
         "d": { icon: "  ", label: "Drives",         popup: "drives" },
