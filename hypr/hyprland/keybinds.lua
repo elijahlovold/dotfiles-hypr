@@ -197,14 +197,14 @@ hl.bind(mod .. " + CTRL + SHIFT + Z", function() adjust_gap("gaps_out", -5) end)
 local screenshots = "$(xdg-user-dir PICTURES)/screenshots"
 
 hl.bind("Print", hl.dsp.exec_cmd(
-    'file="' .. screenshots .. '/$(date +%Y-%m-%d_%H-%M-%S).png"; ' ..
+    'file="' .. screenshots .. '/screenshot_$(date +%Y-%m-%d_%H-%M-%S).png"; ' ..
     'grim -g "$(slurp)" "$file" && wl-copy < "$file"'
 ))
 
 -- OCR (hypr-ocr) lives in the utils keytree (Super+U, o).
 hl.bind(mod .. " + CTRL + Print", hl.dsp.exec_cmd("hypr-screenrec toggle"))
 hl.bind(mod .. " + Print", hl.dsp.exec_cmd(
-    'file="' .. screenshots .. '/$(date +%Y-%m-%d_%H-%M-%S).png"; ' ..
+    'file="' .. screenshots .. '/screenshot_$(date +%Y-%m-%d_%H-%M-%S).png"; ' ..
     'output="$(hyprctl -j monitors | jq -r \'.[] | select(.focused).name\')"; ' ..
     'grim -o "$output" "$file" && wl-copy < "$file"'
 ))
