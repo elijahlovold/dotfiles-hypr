@@ -9,9 +9,9 @@ Singleton {
     readonly property string cacheDir: Quickshell.env("XDG_CACHE_HOME") || root.home + "/.cache"
 
     // ---- Paths ----
-    // Wallpapers are <name>.mp4 videos, each with a <name>.png still beside
-    // it - the still is what the image picker shows and what the theme is
-    // built from. Searched recursively.
+    // Wallpapers are <name>.mp4 videos, searched recursively. The image
+    // picker thumbnails them and hypr-theme builds the palette from a
+    // frame of each - no .png stills needed.
     readonly property string videoDir: root.home + "/vids/wallpapers"
     // The playing video's path or URL, rewritten on every switch. Read back
     // when startup is "last".
@@ -27,7 +27,7 @@ Singleton {
     readonly property string streamUrl: "https://streamer8.brownrice.com/stevenspassjupiter/stevenspassjupiter.stream/main_playlist.m3u8"
 
     // ---- Commands ----
-    // Run with the new video's still appended, once that video is playing.
+    // Run with the new video's path appended, once that video is playing.
     // scripts/hypr-theme: wallpal builds the palette, wallust renders the
     // templates from it, then wallust.toml's [hooks] run.
     readonly property var themeCommand: ["hypr-theme"]

@@ -9,7 +9,8 @@ import qs.modules.overlay
 
 // Grid-tile wallpaper picker, replacing an nsxiv-based flow. Directory
 // listing via FolderListModel (native, no subprocess). Thumbnails are
-// generated once via vipsthumbnail into a persistent disk cache keyed by
+// generated once (vipsthumbnail for images, an ffmpeg frame-grab for
+// videos) into a persistent disk cache keyed by
 // filename (single flat directory, so basenames are already unique) and
 // reused on every subsequent open - only new/changed files regenerate.
 // A modal OverlaySurface (modules/overlay) centered on the focused screen,
@@ -164,7 +165,9 @@ OverlaySurface {
         'for f in "${video_stale[@]}"; do',
         '    b="${f##*/}"',
         '    thumb="$cachedir/${b%.*}.png"',
-        '    ffmpeg -y -ss 1 -i "$f" -vframes 1 -vf "scale=${size}:-1" "$thumb" >/dev/null 2>&1',
+        '    ffmpeg -nostdin -y -ss 1 -i "$f" -an -frames:v 1 -vf "scale=${size}:-1" "$thumb" >/dev/null 2>&1',
+        '    # Under a second long: nothing at 1s, take the first frame.',
+        '    [ -s "$thumb" ] || ffmpeg -nostdin -y -i "$f" -an -frames:v 1 -vf "scale=${size}:-1" "$thumb" >/dev/null 2>&1',
         '    echo "FILE $f"',
         'done',
         'echo "GENDONE"'

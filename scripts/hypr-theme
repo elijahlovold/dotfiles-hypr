@@ -3,8 +3,13 @@
 # it, then run wallust's [hooks]. quickshell-wall calls this on every
 # wallpaper switch (WallConfig.themeCommand / clearThemeCommand).
 #
+#   hypr-theme VIDEO       palette from a frame of the video (1s in)
 #   hypr-theme STILL.png   palette from the image (wallpal, ~/repos/wallpal)
 #   hypr-theme --default   wallust's "default" colorscheme
+#
+# wallpal only reads PNG, so a video's frame is grabbed once into
+# $XDG_CACHE_HOME/wallpal/stills/<name>.png and reused until the video is
+# newer - a stable path and mtime, so wallpal's own palette cache hits too.
 #
 # --side left: the portrait monitor sits left of the wallpaper's, so
 # wallpal reports the colour along the wallpaper's left edge ("edge", which
@@ -19,6 +24,7 @@ set -eu
 
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/wallust/wallust.toml"
 palette="${XDG_CACHE_HOME:-$HOME/.cache}/wallpal/current.json"
+stills="${XDG_CACHE_HOME:-$HOME/.cache}/wallpal/stills"
 SIDE=left
 
 case "${1:-}" in
@@ -28,11 +34,28 @@ case "${1:-}" in
         wallust cs -q default
         ;;
     "" | -*)
-        echo "usage: hypr-theme STILL.png | --default" >&2
+        echo "usage: hypr-theme VIDEO | STILL.png | --default" >&2
         exit 2
         ;;
-    *)
+    *.[pP][nN][gG])
         wallpal "$1" -o "$palette" --side "$SIDE"
+        wallust cs -q "$palette"
+        ;;
+    *)
+        name=$(basename "$1")
+        still="$stills/${name%.*}.png"
+        if [ ! -s "$still" ] || [ "$1" -nt "$still" ]; then
+            mkdir -p "$stills"
+            # Write to a temp file and rename it into place, so an interrupted grab never leaves a half-written still.
+            tmp="$stills/.${name%.*}.$$.png"
+            ffmpeg -nostdin -loglevel error -y -ss 1 -i "$1" -an -frames:v 1 "$tmp" ||
+                rm -f "$tmp"
+            # under a second long: nothing at 1s, take the first frame
+            [ -s "$tmp" ] ||
+                ffmpeg -nostdin -loglevel error -y -i "$1" -an -frames:v 1 "$tmp"
+            mv -f "$tmp" "$still"
+        fi
+        wallpal "$still" -o "$palette" --side "$SIDE"
         wallust cs -q "$palette"
         ;;
 esac

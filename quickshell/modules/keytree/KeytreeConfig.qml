@@ -123,7 +123,7 @@ Singleton {
             "f": { icon: "I  ", label: "FreeCad", cmd: "freecad" },
             "g": { icon: "  ", label: "Godot",   cmd: "godot" },
             "i": { icon: "  ", label: "Gimp",    cmd: "gimp" },
-            "k": { icon: "  ", lable: "Kicad",   cmd: "kicad" },
+            "k": { icon: "  ", label: "Kicad",   cmd: "kicad" },
             "l": { icon: "󰐋  ", label: "LTSpice", cmd: "ltspice" },
             "o": { icon: "  ", label: "OBS",     cmd: "obs" },
             "p": { icon: "󰙜  ", label: "Putty",   cmd: "putty" },

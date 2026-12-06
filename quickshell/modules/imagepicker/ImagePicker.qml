@@ -13,7 +13,7 @@ Singleton {
 
     // Where the picker reopens: the last wallpaper it was on, kept here
     // because the panel itself is destroyed on close. Survives config
-    // reloads; until the first move it's the playing wallpaper's still.
+    // reloads; until the first move it's the playing wallpaper.
     PersistentProperties {
         id: persist
         reloadableId: "imagepicker"
@@ -21,15 +21,15 @@ Singleton {
         property string lastPath
     }
 
-    // quickshell-wall's record of the playing video (or stream URL); the
-    // picker lists the stills beside the videos.
-    property string currentStill
+    // quickshell-wall's record of the playing video (or stream URL), which
+    // is also what the picker lists.
+    property string currentPath
     FileView {
         path: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/current_wallpaper"
         printErrors: false
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.currentStill = text().trim().replace(/\.[^./]+$/, ".png")
+        onLoaded: root.currentPath = text().trim()
     }
 
     function toggle() {
@@ -53,7 +53,7 @@ Singleton {
     Loader {
         active: root.open
         sourceComponent: ImagePickerPanel {
-            startPath: persist.lastPath || root.currentStill
+            startPath: persist.lastPath || root.currentPath
             onDismissed: root.open = false
             onMoved: path => persist.lastPath = path
         }

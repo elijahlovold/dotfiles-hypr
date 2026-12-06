@@ -37,7 +37,8 @@ hl.bind(mod .. " + F", hl.dsp.window.fullscreen({ action = "toggle" }))
 hl.bind(mod .. " + S", hl.dsp.group.toggle())
 
 hl.bind(mod .. " + W", hl.dsp.layout("fit active"))
-hl.bind(mod .. " + E", hl.dsp.layout("fit toend"))
+hl.bind(mod .. " + E", hl.dsp.layout("colresize 0.49"))
+hl.bind(mod .. " + SHIFT + E", hl.dsp.layout("fit toend"))
 
 -- Move focus with vim keys. bolt.focus = hl.dsp.focus + a lightning bolt
 -- between the two windows (hyprland/bolt.lua, quickshell/modules/bolt).
@@ -187,6 +188,7 @@ local function adjust_gap(name, delta)
     })
 end
 
+-- TODO: move to resize
 hl.bind(mod .. " + Z",                function() adjust_gap("gaps_in",  5) end)
 hl.bind(mod .. " + SHIFT + Z",        function() adjust_gap("gaps_in", -5) end)
 hl.bind(mod .. " + CTRL + Z",         function() adjust_gap("gaps_out",  5) end)

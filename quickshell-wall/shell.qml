@@ -46,9 +46,9 @@ ShellRoot {
     readonly property var landscapeScreens: Quickshell.screens.filter(s => s.width >= s.height)
     readonly property var portraitScreens: Quickshell.screens.filter(s => s.width < s.height)
 
-    // path: a video, a stream URL, or a video's .png still (what the image
-    // picker lists). origin: "x,y" in global px for the effect to start
-    // from, or "" for the screen centre.
+    // path: a video, a stream URL, or (from older callers) a video's .png
+    // still, which maps to the video beside it. origin: "x,y" in global px
+    // for the effect to start from, or "" for the screen centre.
     function show(path, origin) {
         const video = path.replace(/\.png$/, ".mp4");
         root.target = video;
@@ -56,16 +56,17 @@ ShellRoot {
             w.switchTo(video, origin);
     }
 
-    // Once the new video is actually playing: theme from its still and
-    // record it - a file that fails to play changes neither.
+    // Once the new video is actually playing: theme from it (hypr-theme
+    // grabs a frame) and record it - a file that fails to play changes
+    // neither. Stream URLs keep the current theme.
     function onSwitched(path) {
         console.info("wallpaper: playing", path);
         root.current = path;
         stateFile.setText(path + "\n");
-        const still = /^\/.*\.[^./]+$/.test(path) ? path.replace(/\.[^./]+$/, ".png") : "";
-        if (still && still !== root.themed) {
-            root.themed = still;
-            Quickshell.execDetached(WallConfig.themeCommand.concat([still]));
+        const local = path.startsWith("/");
+        if (local && path !== root.themed) {
+            root.themed = path;
+            Quickshell.execDetached(WallConfig.themeCommand.concat([path]));
         }
     }
 
@@ -87,19 +88,18 @@ ShellRoot {
         root.target = "";
     }
 
-    // A random video with a still beside it, other than the current one.
+    // A random video, other than the current one.
     Process {
         id: finder
 
         property string origin: ""
 
-        command: ["find", WallConfig.videoDir, "-type", "f", "(", "-name", "*.mp4", "-o", "-name", "*.png", ")"]
+        command: ["find", WallConfig.videoDir, "-type", "f", "-name", "*.mp4"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const files = new Set(this.text.split("\n"));
-                const videos = [...files].filter(f => f.endsWith(".mp4") && files.has(f.replace(/\.mp4$/, ".png")) && f !== root.target);
+                const videos = this.text.split("\n").filter(f => f !== "" && f !== root.target);
                 if (videos.length === 0) {
-                    console.warn("wallpaper: no <name>.mp4 + <name>.png pairs in", WallConfig.videoDir);
+                    console.warn("wallpaper: no .mp4 videos in", WallConfig.videoDir);
                     return;
                 }
                 root.show(videos[Math.floor(Math.random() * videos.length)], finder.origin);
@@ -196,8 +196,8 @@ ShellRoot {
     IpcHandler {
         target: "wallpaper"
 
-        // A video, stream URL or a video's .png still; origin "x,y" global
-        // px or "".
+        // A video, stream URL or a video's .png still (mapped to the video);
+        // origin "x,y" global px or "".
         function set(path: string, origin: string): void {
             root.show(path, origin);
         }

@@ -17,10 +17,12 @@ Singleton {
 
     // Both lists feed the directory nameFilters; videoExtensions also gets
     // passed to the thumbnail generator so it knows which files need an
-    // ffmpeg frame-grab instead of a vipsthumbnail resize.
-    readonly property var imageExtensions: ["jpg", "jpeg", "png", "webp", "bmp"]
-    // readonly property var videoExtensions: ["mp4", "webm", "mkv", "mov", "m4v"]
-    readonly property var videoExtensions: []
+    // ffmpeg frame-grab instead of a vipsthumbnail resize. The wallpapers
+    // are videos, so only those are listed (thumbnailed straight from the
+    // video - no .png stills needed for the picker).
+    // readonly property var imageExtensions: ["jpg", "jpeg", "png", "webp", "bmp"]
+    readonly property var imageExtensions: []
+    readonly property var videoExtensions: ["mp4", "webm", "mkv", "mov", "m4v"]
 
     // The wallpaper's Quickshell instance (../../../quickshell-wall); a pick
     // goes to it as: qs -p <wallpaperShell> ipc call wallpaper set <path> <origin>
