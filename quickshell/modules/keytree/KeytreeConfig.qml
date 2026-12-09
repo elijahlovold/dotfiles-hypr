@@ -231,6 +231,7 @@ Singleton {
         "b": { icon: "  ", label: "Bambu",          popup: "bambu" },
         "c": { icon: "  ", label: "Calendar",       popup: "calendar" },
         "d": { icon: "  ", label: "Drives",         popup: "drives" },
+        "p": { icon: "  ", label: "Camera",         popup: "camera" },
         "k": { icon: "󰥔  ", label: "Clock",          popup: "clock" },
         "e": { icon: "  ", label: "Serial",         popup: "serial" },
         "m": { icon: "  ", label: "System monitor", popup: "sysmon" },

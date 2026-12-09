@@ -96,7 +96,7 @@ Row {
         SerialWatcher {}
     }
 
-    // Connectivity
+    // Connectivity - the camera (and its separator) only with one plugged in.
     Pill {
         Network {}
         Separator {}
@@ -108,6 +108,12 @@ Row {
                 Bluetooth {}
                 Separator {}
             }
+        }
+        Camera {
+            visible: CameraState.devices.length > 0
+        }
+        Separator {
+            visible: CameraState.devices.length > 0
         }
         Sound {}
     }

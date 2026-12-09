@@ -68,6 +68,10 @@ OverlaySurface {
     readonly property bool hovered: hoverHandler.hovered || popup.keyboardActive
 
     property bool keyboardActive: false
+    // The open animation has finished. For content that does something
+    // heavy on open (e.g. starting a camera, which blocks the GUI thread)
+    // and would otherwise stutter the drop-down.
+    readonly property bool revealed: frame.reveal >= 1
 
     // ── Docked / floating ────────────────────────────────────────────────
     readonly property bool floating: Overlays.isFloating(popup.anchorItem)

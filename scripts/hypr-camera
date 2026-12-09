@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""V4L2 cameras for the quickshell Camera pill, via v4l2-ctl.
+
+    hypr-camera list               JSON: {devices: [{path, name, bus, pwId}],
+                                          default: <path of PipeWire default
+                                          video source, or "">}
+    hypr-camera info <dev>         JSON: {controls: [...]}
+    hypr-camera set-default <dev>  make <dev> PipeWire's default video source
+                                   (wpctl set-default, persisted by WirePlumber)
+
+The default video source is what PipeWire clients (the camera portal,
+browsers, OBS's PipeWire source) open when they don't ask for a specific
+camera - the video counterpart of the default audio sink/source. Only the
+v4l2 PipeWire nodes are used (they carry api.v4l2.path); a libcamera node
+for the same camera has no /dev path to match against.
+
+A UVC camera exposes two /dev/video nodes (capture + metadata); `list`
+keeps only the ones whose *device* caps include Video Capture, so each
+camera shows up once.
+
+controls: [{name, label, section, type, min, max, step, default, value,
+            inactive, options: [{value, label}]}]  in v4l2-ctl's order.
+          type is int | bool | menu (others, e.g. button/int64, are dropped).
+"""
+
+import glob
+import json
+import re
+import subprocess
+import sys
+
+def v4l2(*args):
+    try:
+        return subprocess.run(
+            ["v4l2-ctl", *args], capture_output=True, text=True, timeout=5
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def video_nodes():
+    return sorted(glob.glob("/dev/video*"), key=lambda p: int(re.sub(r"\D", "", p) or 0))
+
+
+def pipewire_state():
+    """({v4l2 path: node id}, default video source path or "")."""
+    try:
+        dump = json.loads(
+            subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=5).stdout
+        )
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {}, ""
+    nodes = {}
+    by_name = {}
+    default_name = ""
+    for obj in dump:
+        props = (obj.get("info") or {}).get("props") or {}
+        if obj.get("type") == "PipeWire:Interface:Node":
+            path = props.get("api.v4l2.path")
+            if path and props.get("media.class") == "Video/Source":
+                nodes[path] = obj["id"]
+                by_name[props.get("node.name")] = path
+        elif obj.get("type") == "PipeWire:Interface:Metadata" and obj.get("props", props).get(
+            "metadata.name"
+        ) == "default":
+            for entry in obj.get("metadata") or []:
+                if entry.get("key") == "default.video.source":
+                    value = entry.get("value")
+                    if isinstance(value, str):
+                        try:
+                            value = json.loads(value)
+                        except ValueError:
+                            value = {}
+                    default_name = (value or {}).get("name", "")
+    return nodes, by_name.get(default_name, "")
+
+
+def list_devices():
+    out = []
+    for path in video_nodes():
+        info = v4l2("-d", path, "--info")
+        caps = info.split("Device Caps", 1)
+        if len(caps) < 2:
+            continue
+        # The Device Caps block runs until the next unindented-by-two line.
+        block = []
+        for line in caps[1].splitlines()[1:]:
+            if not line.startswith("\t\t"):
+                break
+            block.append(line.strip())
+        if "Video Capture" not in block:
+            continue
+        name = re.search(r"Card type\s*:\s*(.*)", info)
+        bus = re.search(r"Bus info\s*:\s*(.*)", info)
+        out.append(
+            {
+                "path": path,
+                "name": name.group(1).strip() if name else path,
+                "bus": bus.group(1).strip() if bus else "",
+            }
+        )
+    nodes, default = pipewire_state()
+    for dev in out:
+        dev["pwId"] = nodes.get(dev["path"], -1)
+    return {"devices": out, "default": default}
+
+
+CTRL_RE = re.compile(r"^\s*(\w+)\s+0x[0-9a-f]+\s+\((\w+)\)\s*:\s*(.*)$")
+MENU_RE = re.compile(r"^\s*(-?\d+):\s*(.*)$")
+
+
+def parse_controls(text):
+    controls = []
+    section = ""
+    current = None
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        m = CTRL_RE.match(line)
+        if m:
+            name, typ, rest = m.groups()
+            fields = dict(re.findall(r"(\w+)=(-?\w+)", rest))
+            current = None
+            if typ not in ("int", "bool", "menu"):
+                continue
+            ctrl = {
+                "name": name,
+                "label": name.replace("_", " "),
+                "section": section,
+                "type": typ,
+                "min": int(fields.get("min", 0)),
+                "max": int(fields.get("max", 1)),
+                "step": max(1, int(fields.get("step", 1))),
+                "default": int(fields.get("default", 0)),
+                "value": int(fields.get("value", 0)),
+                "inactive": "inactive" in (re.search(r"flags=(\S+)", rest) or [""])[0],
+                "options": [],
+            }
+            controls.append(ctrl)
+            if typ == "menu":
+                current = ctrl
+            continue
+        m = MENU_RE.match(line)
+        if m and current is not None:
+            current["options"].append({"value": int(m.group(1)), "label": m.group(2).strip()})
+            continue
+        if not line.startswith((" ", "\t")):
+            section = line.strip()
+            current = None
+    return controls
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[1] == "list":
+        print(json.dumps(list_devices()))
+    elif len(argv) >= 3 and argv[1] == "info":
+        dev = argv[2]
+        print(
+            json.dumps(
+                {
+                    "controls": parse_controls(v4l2("-d", dev, "--list-ctrls-menus")),
+                }
+            )
+        )
+    elif len(argv) >= 3 and argv[1] == "set-default":
+        node = pipewire_state()[0].get(argv[2])
+        if node is None:
+            print(f"no PipeWire video source for {argv[2]}", file=sys.stderr)
+            return 1
+        return subprocess.run(["wpctl", "set-default", str(node)]).returncode
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
