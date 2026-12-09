@@ -4,8 +4,8 @@ import qs.modules.theme
 import qs.modules.overlay
 
 // Agent list, opened from Agents.qml (or Super+P a). One row per running
-// agent - the ones waiting on you first, then working, then idle - with its
-// name, how long it's been in that state, what it's waiting for and where
+// agent - most recent state change first, so Super+P a Enter jumps to the
+// agent that just finished or started waiting - with its name, how long it's been in that state, what it's waiting for and where
 // it runs. Clicking a row (or j/k + Enter) focuses that agent's terminal.
 PillPopup {
     id: popup
@@ -14,13 +14,7 @@ PillPopup {
     cardHeight: card.height
 
     readonly property int maxListHeight: 420
-    readonly property var order: ({
-            "needs_input": 0,
-            "working": 1,
-            "idle": 2,
-            "unknown": 3
-        })
-    readonly property var sorted: AgentsState.agents.slice().sort((a, b) => (popup.order[a.state] ?? 3) - (popup.order[b.state] ?? 3) || a.since - b.since)
+    readonly property var sorted: AgentsState.agents.slice().sort((a, b) => b.since - a.since)
 
     // Ages tick while the popup is up (it's created fresh on every open).
     property double now: Date.now()
