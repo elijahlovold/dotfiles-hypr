@@ -89,6 +89,10 @@ Singleton {
     readonly property color text: "#ffffff"
     readonly property color dimText: root.color8
 
+    // Errors, failures, recording/clipping - a fixed red, since wallust
+    // palettes are often too muted for any slot to read as an error.
+    readonly property color error: "#ff4d4d"
+
     // Text colour for content drawn on top of an accent-filled badge (e.g.
     // the focused/urgent workspace chip text, the "today" cell in the
     // calendar popup) - tracks color0, distinct from the wallust
