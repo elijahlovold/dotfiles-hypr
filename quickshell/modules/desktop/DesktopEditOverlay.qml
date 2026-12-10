@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.modules.theme
+import qs.modules.common
 
 // Full-screen drag/resize UI for the single desktop clock+weather card.
 // Simplified single-widget version of zesis's DesktopConfigOverlay.qml -

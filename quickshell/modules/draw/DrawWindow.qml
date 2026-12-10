@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import qs.modules.common
 
 // Fullscreen freehand annotation surface. Unlike ReticleWindow.qml's
 // click-through mask, this one is deliberately opaque to input everywhere -

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import qs.modules.common
 
 // Click-through WlrLayer.Overlay surface holding the aiming reticle -
 // Overlay (not Bottom, unlike DesktopOverlayWindow.qml) is the one

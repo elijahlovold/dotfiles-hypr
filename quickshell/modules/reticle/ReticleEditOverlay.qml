@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.modules.theme
+import qs.modules.common
 
 // Full-screen drag/resize UI for the aiming reticle - reuses the exact
 // interaction shape as modules/desktop/DesktopEditOverlay.qml (drag to
