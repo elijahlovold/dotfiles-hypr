@@ -65,5 +65,5 @@ esac
 sed -n '/^\[hooks\]/,/^\[/{/^[[:space:]]*[A-Za-z0-9_-]*[[:space:]]*=/p}' "$conf" |
     sed -E "s/^[^=]*=[[:space:]]*//; s/^\"(.*)\"[[:space:]]*(#.*)?$/\1/; s/^'(.*)'[[:space:]]*(#.*)?$/\1/" |
     while IFS= read -r hook; do
-        sh -c "$hook" || echo "hypr-theme: hook failed: $hook" >&2
+        sh -c "$hook" </dev/null || echo "hypr-theme: hook failed: $hook" >&2
     done
