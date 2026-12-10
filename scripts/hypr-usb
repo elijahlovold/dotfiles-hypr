@@ -110,7 +110,9 @@ unmount)
     ;;
 eject)
     [ -n "${2:-}" ] || die "usage: hypr-usb eject <disk>"
-    for part in $(lsblk -nlo PATH,MOUNTPOINT "$2" | awk 'NF == 2 { print $1 }'); do
+    # -r escapes spaces in mountpoints (\x20), so a mounted partition is
+    # always exactly two fields.
+    for part in $(lsblk -nro PATH,MOUNTPOINT "$2" | awk 'NF == 2 { print $1 }'); do
         udisksctl unmount --no-user-interaction -b "$part" >/dev/null || exit 1
     done
     udisksctl power-off --no-user-interaction -b "$2"
