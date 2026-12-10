@@ -1,11 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import qs.modules.theme
 import qs.modules.common
 import qs.modules.overlay
+import "../common/Format.js" as Format
 
 // Homelab popup, opened from Homelab.qml. Two layouts on the same state:
 //
@@ -26,7 +26,7 @@ PillPopup {
     cardWidth: card.width
     cardHeight: card.height
 
-    readonly property color downColor: "#ff4d4d"
+    readonly property color downColor: Theme.error
     property string tsStatusText: ""
     property bool showTsStatus: false
     property string tab: "folders"
@@ -40,8 +40,7 @@ PillPopup {
         onTriggered: popup.now = Date.now()
     }
 
-    // Container whose logs are expanded ("" = none). Kept by id rather than
-    // on the row, since rows rebuild whenever a status string ticks over.
+    // Container whose logs are expanded ("" = none).
     property string logsId: ""
     property var logLines: []
     property string logsText: ""
@@ -143,7 +142,7 @@ PillPopup {
                            detail: f.state });
             } else if (f.needFiles > 0 || f.state.startsWith("sync")) {
                 out.push({ sev: "busy", icon: "sync", title: f.label + " syncing",
-                           detail: f.needFiles + " files  ·  " + HomelabState.fmtBytes(f.needBytes) + " left",
+                           detail: f.needFiles + " files  ·  " + Format.bytesLong(f.needBytes) + " left",
                            progress: f.globalBytes > 0 ? f.inSyncBytes / f.globalBytes : 0 });
             }
         }
@@ -154,12 +153,13 @@ PillPopup {
         if (HomelabState.tsState.length > 0 && HomelabState.tsState !== "Running")
             out.push({ sev: "err", icon: "mesh", title: "Tailscale " + HomelabState.tsState, detail: "" });
         const offline = HomelabState.tsPeers.filter(p => !p.online);
+        // `seen` (raw lastSeen times) is formatted by the row against
+        // popup.now, so the list itself doesn't rebuild as the clock ticks.
         if (offline.length > 0)
             out.push({ sev: "off", icon: "mesh", title: offline.map(p => p.hostName).join(", ") + " offline",
-                       detail: offline.map(p => p.lastSeen ? "seen " + HomelabState.ago(p.lastSeen, popup.now) : "")
-                                      .filter(s => s.length > 0).join("  ·  ") });
+                       detail: "", seen: offline.map(p => p.lastSeen) });
         const rank = { err: 0, busy: 1, off: 2 };
-        return out.map((x, i) => Object.assign({ progress: -1, action: "", id: "", key: i }, x))
+        return out.map((x, i) => Object.assign({ progress: -1, action: "", id: "", seen: [], key: i }, x))
                   .sort((a, b) => rank[a.sev] - rank[b.sev] || a.key - b.key);
     }
 
@@ -339,57 +339,6 @@ PillPopup {
         elide: Text.ElideRight
     }
 
-    // Small clickable glyph.
-    component IconButton: Text {
-        id: iconButton
-        signal triggered
-
-        color: iconMa.containsMouse ? Theme.accent : Theme.dimText
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize - 1
-        anchors.verticalCenter: parent?.verticalCenter
-
-        MouseArea {
-            id: iconMa
-            anchors.fill: parent
-            anchors.margins: -4
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: iconButton.triggered()
-        }
-    }
-
-    component TextButton: Rectangle {
-        id: textButton
-        property alias text: label.text
-        property bool active: false
-        signal triggered
-
-        width: label.implicitWidth + 16
-        height: label.implicitHeight + 6
-        radius: 4
-        color: textButtonMa.containsMouse || textButton.active ? Theme.hoverBg : "transparent"
-        border.width: 1
-        border.color: textButton.active ? Theme.accent : Theme.pillBorder
-        anchors.verticalCenter: parent?.verticalCenter
-
-        Text {
-            id: label
-            anchors.centerIn: parent
-            color: Theme.text
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSize - 4
-        }
-
-        MouseArea {
-            id: textButtonMa
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: textButton.triggered()
-        }
-    }
-
     // State by shape first: ok solid, off hollow, err red, busy pulsing.
     component StatusDot: Rectangle {
         id: statusDot
@@ -448,43 +397,6 @@ PillPopup {
             anchors.verticalCenter: parent.verticalCenter
             height: 1
             color: Theme.withAlpha(Theme.foreground, 0.1)
-        }
-    }
-
-    component ProgressRing: Shape {
-        id: progressRing
-        property real value: 0
-        property real size: 34
-        property real thickness: 3
-        width: size
-        height: size
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: Theme.withAlpha(Theme.foreground, 0.12)
-            strokeWidth: progressRing.thickness
-            fillColor: "transparent"
-            PathAngleArc {
-                centerX: progressRing.size / 2
-                centerY: progressRing.size / 2
-                radiusX: (progressRing.size - progressRing.thickness) / 2
-                radiusY: (progressRing.size - progressRing.thickness) / 2
-                startAngle: 0
-                sweepAngle: 360
-            }
-        }
-        ShapePath {
-            strokeColor: Theme.accent
-            strokeWidth: progressRing.thickness
-            fillColor: "transparent"
-            capStyle: ShapePath.RoundCap
-            PathAngleArc {
-                centerX: progressRing.size / 2
-                centerY: progressRing.size / 2
-                radiusX: (progressRing.size - progressRing.thickness) / 2
-                radiusY: (progressRing.size - progressRing.thickness) / 2
-                startAngle: -90
-                sweepAngle: 360 * Math.max(0, Math.min(1, progressRing.value))
-            }
         }
     }
 
@@ -566,15 +478,18 @@ PillPopup {
         columns: Math.max(1, Math.min(6, Math.ceil(Math.sqrt(cells.length * 1.4))))
         spacing: 3
         anchors.verticalCenter: parent?.verticalCenter
+        // Counted, not the array itself, so new states recolour the cells
+        // instead of recreating them.
         Repeater {
-            model: matrix.cells
+            model: matrix.cells.length
             delegate: Rectangle {
-                required property string modelData
+                required property int index
+                readonly property string cell: matrix.cells[index] ?? ""
                 width: 9
                 height: 9
                 radius: matrix.round ? 4.5 : 2
-                color: modelData === "err" ? popup.downColor : modelData === "ok" ? Theme.accent : "transparent"
-                border.width: modelData === "off" ? 1.5 : 0
+                color: cell === "err" ? popup.downColor : cell === "ok" ? Theme.accent : "transparent"
+                border.width: cell === "off" ? 1.5 : 0
                 border.color: Theme.dimText
             }
         }
@@ -678,10 +593,12 @@ PillPopup {
                          : [popup.folderTotals.syncing > 0 ? popup.folderTotals.syncing + " syncing" : "",
                             popup.folderTotals.errors > 0 ? popup.folderTotals.errors + " error" : ""]
                            .filter(s => s.length > 0).join(" · ")
-                    ProgressRing {
+                    UsageRing {
                         visible: HomelabState.stReachable
-                        value: popup.folderTotals.pct
-                        size: 30
+                        width: 30
+                        height: 30
+                        thickness: 3
+                        fraction: popup.folderTotals.pct
                     }
                 }
 
@@ -781,7 +698,10 @@ PillPopup {
                             Meta {
                                 visible: text.length > 0
                                 width: parent.width
-                                text: issueRow.modelData.detail
+                                text: issueRow.modelData.seen.length > 0
+                                      ? issueRow.modelData.seen.map(t => t ? "seen " + HomelabState.ago(t, popup.now) : "")
+                                                         .filter(s => s.length > 0).join("  ·  ")
+                                      : issueRow.modelData.detail
                                 color: issueRow.modelData.sev === "err" ? popup.downColor : Theme.dimText
                             }
                             ProgressBar {
@@ -795,7 +715,6 @@ PillPopup {
                             visible: issueRow.modelData.action === "start"
                             anchors.right: parent.right
                             anchors.rightMargin: 8
-                            anchors.verticalCenter: undefined
                             y: 6
                             text: popup.starting[issueRow.modelData.id] ? "Starting…" : "Start"
                             active: popup.starting[issueRow.modelData.id] ?? false
@@ -854,11 +773,13 @@ PillPopup {
                     spacing: 8
                     TextButton {
                         visible: HomelabState.configured
+                        anchors.verticalCenter: parent.verticalCenter
                         text: "󰏌  Portainer"
                         onTriggered: Quickshell.execDetached(["firefox", "--new-tab", HomelabState.portainerUrl])
                     }
                     TextButton {
                         visible: HomelabState.stConfigured
+                        anchors.verticalCenter: parent.verticalCenter
                         text: "󰏌  Syncthing"
                         onTriggered: Quickshell.execDetached(["firefox", "--new-tab", HomelabState.stUrl])
                     }
@@ -893,14 +814,19 @@ PillPopup {
                         wrapMode: Text.Wrap
                     }
 
+                    // Keyed by id: status strings ("Up 48 minutes") change on
+                    // nearly every fetch, and rebuilding the rows would drop
+                    // the open log view's scroll position.
                     Repeater {
-                        model: HomelabState.containers
+                        model: HomelabState.containerIds
                         delegate: Column {
                             id: containerItem
-                            required property var modelData
-                            readonly property bool expanded: popup.logsId === modelData.id
-                            readonly property string sev: HomelabState.containerSeverity(modelData)
-                            readonly property var strip: HomelabState.beadsFor(modelData.id)
+                            required property string modelData // container id
+                            readonly property var container: HomelabState.containerById[containerItem.modelData]
+                                ?? ({ id: containerItem.modelData, name: "", status: "", state: "", health: "none", exitCode: 0 })
+                            readonly property bool expanded: popup.logsId === modelData
+                            readonly property string sev: HomelabState.containerSeverity(container)
+                            readonly property var strip: HomelabState.beadsFor(modelData)
                             readonly property int known: strip.filter(b => b !== "").length
 
                             width: left.width
@@ -917,7 +843,7 @@ PillPopup {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: popup.toggleLogs(containerItem.modelData.id)
+                                    onClicked: popup.toggleLogs(containerItem.modelData)
                                 }
 
                                 StatusDot {
@@ -931,13 +857,13 @@ PillPopup {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Body {
                                         width: parent.width
-                                        text: containerItem.modelData.name
+                                        text: containerItem.container.name
                                         font.pixelSize: Theme.fontSize - 3
                                         color: containerItem.sev === "off" ? Theme.dimText : Theme.text
                                     }
                                     Meta {
                                         width: parent.width
-                                        text: containerItem.modelData.status
+                                        text: containerItem.container.status
                                         font.pixelSize: Theme.fontSize - 6
                                         color: containerItem.sev === "err" ? popup.downColor : Theme.dimText
                                     }
@@ -950,18 +876,20 @@ PillPopup {
                                     height: 14
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 2
+                                    // A fixed count: the strip shifts every bead
+                                    // slot, the beads just recolour.
                                     Repeater {
-                                        model: containerItem.strip
+                                        model: HomelabState.beadCount
                                         delegate: Rectangle {
-                                            required property string modelData
                                             required property int index
+                                            readonly property string bead: containerItem.strip[index] ?? ""
                                             width: (beadRow.width - (HomelabState.beadCount - 1) * beadRow.spacing) / HomelabState.beadCount
                                             height: beadRow.height
                                             radius: 2
-                                            color: modelData === "ok" ? Theme.withAlpha(Theme.accent, 0.45 + 0.55 * index / HomelabState.beadCount)
-                                                   : modelData === "err" ? popup.downColor : "transparent"
-                                            border.width: modelData === "off" || modelData === "" ? 1 : 0
-                                            border.color: modelData === "off" ? Theme.dimText : Theme.withAlpha(Theme.foreground, 0.12)
+                                            color: bead === "ok" ? Theme.withAlpha(Theme.accent, 0.45 + 0.55 * index / HomelabState.beadCount)
+                                                   : bead === "err" ? popup.downColor : "transparent"
+                                            border.width: bead === "off" || bead === "" ? 1 : 0
+                                            border.color: bead === "off" ? Theme.dimText : Theme.withAlpha(Theme.foreground, 0.12)
                                         }
                                     }
                                 }
@@ -1073,7 +1001,7 @@ PillPopup {
                                 let t = d.filter(x => x.connected).length + "/" + d.length + " devices";
                                 const tot = HomelabState.stTotals;
                                 if (tot)
-                                    t += "  ·  ↓ " + HomelabState.fmtBytes(tot.inBytes) + "  ↑ " + HomelabState.fmtBytes(tot.outBytes);
+                                    t += "  ·  ↓ " + Format.bytesLong(tot.inBytes) + "  ↑ " + Format.bytesLong(tot.outBytes);
                                 return t;
                             }
                         }
@@ -1141,9 +1069,9 @@ PillPopup {
                                     Meta {
                                         width: parent.width
                                         font.pixelSize: Theme.fontSize - 5
-                                        text: folderRow.modelData.globalFiles + " files  ·  " + HomelabState.fmtBytes(folderRow.modelData.globalBytes)
+                                        text: folderRow.modelData.globalFiles + " files  ·  " + Format.bytesLong(folderRow.modelData.globalBytes)
                                               + (folderRow.modelData.needFiles > 0
-                                                 ? "  ·  need " + folderRow.modelData.needFiles + " (" + HomelabState.fmtBytes(folderRow.modelData.needBytes) + ")"
+                                                 ? "  ·  need " + folderRow.modelData.needFiles + " (" + Format.bytesLong(folderRow.modelData.needBytes) + ")"
                                                  : folderRow.modelData.lastFile.length > 0
                                                    ? "  ·  last " + folderRow.modelData.lastFile.split("/").pop()
                                                      + " " + HomelabState.ago(folderRow.modelData.lastFileAt, popup.now)
@@ -1181,8 +1109,8 @@ PillPopup {
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: deviceRow.modelData.connected
                                     font.pixelSize: Theme.fontSize - 5
-                                    text: "↓ " + HomelabState.fmtBytes(deviceRow.modelData.inBytes)
-                                          + "  ↑ " + HomelabState.fmtBytes(deviceRow.modelData.outBytes)
+                                    text: "↓ " + Format.bytesLong(deviceRow.modelData.inBytes)
+                                          + "  ↑ " + Format.bytesLong(deviceRow.modelData.outBytes)
                                 }
                             }
                         }
@@ -1302,11 +1230,13 @@ PillPopup {
                             spacing: 6
                             TextButton {
                                 text: "Status"
+                                anchors.verticalCenter: parent.verticalCenter
                                 active: popup.showTsStatus
                                 onTriggered: popup.toggleTsStatus()
                             }
                             TextButton {
                                 text: "Ping all"
+                                anchors.verticalCenter: parent.verticalCenter
                                 onTriggered: popup.pingAll()
                             }
                         }

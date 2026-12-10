@@ -414,7 +414,7 @@ PillPopup {
     component Toggle: Rectangle {
         id: toggle
         property bool on: false
-        property bool enabled: true
+        property bool interactive: true
         signal clicked
         width: 26
         height: 14
@@ -433,7 +433,7 @@ PillPopup {
         }
         MouseArea {
             anchors.fill: parent
-            enabled: toggle.enabled
+            enabled: toggle.interactive
             cursorShape: Qt.PointingHandCursor
             onClicked: toggle.clicked()
         }
@@ -534,7 +534,7 @@ PillPopup {
                 visible: row.kind === "bool"
                 anchors.verticalCenter: parent.verticalCenter
                 on: row.c.value !== 0
-                enabled: !row.locked
+                interactive: !row.locked
                 onClicked: CameraState.setControl(row.c.name, row.c.value ? 0 : 1)
             }
 
@@ -686,7 +686,7 @@ PillPopup {
                         return camera.errorString || "camera error";
                     return "starting…";
                 }
-                color: viewStatus.failed ? "#ff4d4d" : Theme.dimText
+                color: viewStatus.failed ? Theme.error : Theme.dimText
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSize - 3
             }
@@ -944,7 +944,7 @@ PillPopup {
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: CameraState.lastError
-                color: "#ff4d4d"
+                color: Theme.error
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSize - 5
             }

@@ -34,25 +34,13 @@ Item {
         font.pixelSize: Theme.fontSize
     }
 
-    MouseArea {
-        anchors.fill: parent
-        // Reaches up through the gap above the pill to the screen edge
-        // (overshoot past the bar's top is simply off-surface).
-        anchors.topMargin: -Theme.barHeight
+    PillMouseArea {
+        opener: opener
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        cursorShape: Qt.PointingHandCursor
-        hoverEnabled: true
-        onEntered: opener.hoverEntered()
-        onExited: opener.hoverExited()
-        onPositionChanged: mouse => opener.hoverMoved(mapToItem(null, mouse.x, mouse.y))
         onClicked: mouse => {
             if (mouse.button === Qt.MiddleButton) {
                 const date = Qt.formatDateTime(clock.date, "yyyy-MM-dd");
                 Quickshell.execDetached(["alacritty", "-e", "sh", "-c", 'nvim "$(todays-notes "$1")"', "sh", date]);
-            } else if (mouse.button === Qt.RightButton) {
-                opener.toggle();
-            } else {
-                opener.toggleFloating();
             }
         }
     }

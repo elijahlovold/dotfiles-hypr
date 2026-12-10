@@ -24,20 +24,11 @@ Text {
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
 
-    MouseArea {
-        anchors.fill: parent
-        // Reaches up through the gap above the pill to the screen edge
-        // (overshoot past the bar's top is simply off-surface).
-        anchors.topMargin: -Theme.barHeight
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onEntered: opener.hoverEntered()
-        onExited: opener.hoverExited()
+    PillMouseArea {
+        opener: opener
+        leftFloats: false
         onClicked: mouse => {
-            if (mouse.button === Qt.RightButton)
-                opener.toggle();
-            else
+            if (mouse.button === Qt.LeftButton)
                 Quickshell.execDetached(["pavucontrol"]);
         }
         onWheel: event => {

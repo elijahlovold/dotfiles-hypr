@@ -37,6 +37,16 @@ Singleton {
 
     // [{ id, name, image, state, status, health, exitCode }], sorted by name.
     property var containers: []
+    // The same keyed by id, and just the ids (reassigned only when the set
+    // or order changes), so the popup's rows survive status-string updates.
+    readonly property var containerById: {
+        const m = {};
+        for (const c of root.containers)
+            m[c.id] = c;
+        return m;
+    }
+    property var containerIds: []
+    onContainersChanged: root.setIfChanged("containerIds", root.containers.map(c => c.id))
     property string servicesError: ""
     // Up = running and not failing its healthcheck.
     readonly property int upCount: containers.filter(c => root.isUp(c)).length
@@ -159,17 +169,6 @@ Singleton {
             tsProc.running = true;
     }
 
-    function fmtBytes(n) {
-        const units = ["B", "KB", "MB", "GB", "TB"];
-        let i = 0;
-        n = n ?? 0;
-        while (n >= 1024 && i < units.length - 1) {
-            n /= 1024;
-            i++;
-        }
-        return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + " " + units[i];
-    }
-
     // `when`: an ISO string or ms timestamp. Pass `now` from a ticking
     // property to make a binding re-evaluate.
     function ago(when, now) {
@@ -273,15 +272,20 @@ Singleton {
         });
     }
 
-    // Fold the current container states into the open bead slot.
+    // Fold the current container states into the open bead slot (only
+    // reassigned when a slot actually got worse).
     function foldBeads() {
         const slot = Object.assign({}, root.beadSlot);
+        let changed = false;
         for (const c of root.containers) {
             const sev = root.containerSeverity(c);
-            if ((root.sevRank[sev] ?? 0) > (root.sevRank[slot[c.id] ?? ""] ?? 0))
+            if ((root.sevRank[sev] ?? 0) > (root.sevRank[slot[c.id] ?? ""] ?? 0)) {
                 slot[c.id] = sev;
+                changed = true;
+            }
         }
-        root.beadSlot = slot;
+        if (changed)
+            root.beadSlot = slot;
     }
 
     // Close the open slot: push it onto every strip, start the next one
@@ -298,9 +302,12 @@ Singleton {
                 next[id] = strip;
         }
         root.beads = next;
-        root.beadSlot = {};
+        // The next slot starts from the current states.
+        const slot = {};
+        for (const c of root.containers)
+            slot[c.id] = root.containerSeverity(c);
+        root.setIfChanged("beadSlot", slot);
         root.beadClosedAt = Date.now();
-        root.foldBeads();
         historySave.restart();
     }
 
@@ -756,7 +763,7 @@ Singleton {
                         };
                     };
                     root.tsState = data.BackendState ?? "";
-                    root.tsSelf = data.Self ? peer(data.Self) : null;
+                    root.setIfChanged("tsSelf", data.Self ? peer(data.Self) : null);
                     root.tsTailnet = data.CurrentTailnet?.Name ?? "";
                     const peers = Object.values(data.Peer ?? {}).map(peer).sort((a, b) =>
                         (b.online - a.online) || a.hostName.localeCompare(b.hostName));
@@ -774,8 +781,8 @@ Singleton {
                     root.setIfChanged("tsPeers", peers);
                 } catch (e) {
                     root.tsState = "Unavailable";
-                    root.tsSelf = null;
-                    root.tsPeers = [];
+                    root.setIfChanged("tsSelf", null);
+                    root.setIfChanged("tsPeers", []);
                 }
             }
         }

@@ -85,6 +85,13 @@ PillPopup {
         popup.player.position = Math.max(0, Math.min(popup.player.length, popup.player.position + seconds));
     }
 
+    // Seconds as "m:ss", minutes uncapped (a 75-minute mix reads "75:00").
+    // Not Format.clock, which switches to h:mm:ss from an hour.
+    function minSec(seconds) {
+        const s = Math.floor(seconds);
+        return "%1:%2".arg(Math.floor(s / 60)).arg(String(s % 60).padStart(2, "0"));
+    }
+
     onVimAction: (name, count) => {
         if (!popup.player)
             return;
@@ -418,20 +425,14 @@ PillPopup {
                 Text {
                     id: positionLabel
                     anchors.left: parent.left
-                    text: {
-                        const s = Math.floor(popup.player?.position ?? 0);
-                        return "%1:%2".arg(Math.floor(s / 60)).arg(String(s % 60).padStart(2, "0"));
-                    }
+                    text: popup.minSec(popup.player?.position ?? 0)
                     color: Theme.dimText
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSize - 1
                 }
                 Text {
                     anchors.right: parent.right
-                    text: {
-                        const s = Math.floor(popup.player?.length ?? 0);
-                        return "%1:%2".arg(Math.floor(s / 60)).arg(String(s % 60).padStart(2, "0"));
-                    }
+                    text: popup.minSec(popup.player?.length ?? 0)
                     color: Theme.dimText
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSize - 1

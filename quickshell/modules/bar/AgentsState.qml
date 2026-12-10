@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.modules.common
 
 // AI coding agents (Claude Code CLIs, each in its own bwrap sandbox) from
 // scripts/hypr-agents, which reads the per-session status files the CLIs
@@ -56,13 +57,14 @@ Singleton {
         return p.startsWith(home) ? "~" + p.slice(home.length) : p;
     }
 
-    function formatDuration(ms) {
+    // `coarse` drops the seconds from minute-long durations ("4m", not "4m 12s").
+    function formatDuration(ms, coarse) {
         const s = Math.max(0, Math.round(ms / 1000));
         if (s < 60)
             return s + "s";
         const m = Math.floor(s / 60);
         if (m < 60)
-            return m + "m" + (s % 60 > 0 && m < 10 ? " " + (s % 60) + "s" : "");
+            return m + "m" + (!coarse && s % 60 > 0 && m < 10 ? " " + (s % 60) + "s" : "");
         return Math.floor(m / 60) + "h " + (m % 60) + "m";
     }
 
@@ -139,27 +141,16 @@ Singleton {
         }
     }
 
-    Process {
-        id: watcher
-        running: true
+    // The watcher shouldn't exit; if it does it's brought back, and its
+    // first snapshot resyncs everything (notifications resume from there).
+    WatchedProcess {
         command: ["hypr-agents", "watch", root.sessionsDir]
-        stdout: SplitParser {
-            onRead: line => {
-                try {
-                    root._apply(JSON.parse(line));
-                } catch (e) {
-                    console.warn("hypr-agents: bad snapshot:", e);
-                }
+        onRead: line => {
+            try {
+                root._apply(JSON.parse(line));
+            } catch (e) {
+                console.warn("hypr-agents: bad snapshot:", e);
             }
         }
-        onExited: restartWatcher.start()
-    }
-
-    // The watcher shouldn't exit; if it does, bring it back. Its first
-    // snapshot resyncs everything (notifications resume from there).
-    Timer {
-        id: restartWatcher
-        interval: 2000
-        onTriggered: watcher.running = true
     }
 }

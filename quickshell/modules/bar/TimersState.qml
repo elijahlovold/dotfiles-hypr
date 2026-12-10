@@ -120,9 +120,14 @@ Singleton {
         Quickshell.execDetached(["sh", "-c", '[ -n "$1" ] && pw-play "$1" 2>/dev/null & ' + 'action=$(notify-send -a Timers -u critical -A restart=Restart "$2" "$3"); ' + '[ "$action" = restart ] && qs ipc call timers start "$4" "$5" "$6"', "timers", t.sound ? root.sound : "", name, body, String(t.duration), t.label, t.sound ? "1" : "0"]);
     }
 
+    // Running timers in `list` whose end has passed by `now`.
+    function due(list, now) {
+        return list.filter(t => t.endsAt > 0 && t.endsAt <= now);
+    }
+
     function check() {
         root.now = Date.now();
-        const done = root.timers.filter(t => t.endsAt > 0 && t.endsAt <= root.now);
+        const done = root.due(root.timers, root.now);
         if (done.length === 0)
             return;
         root.timers = root.timers.filter(t => !done.includes(t));
@@ -154,8 +159,7 @@ Singleton {
         onLoaded: {
             try {
                 const saved = JSON.parse(store.text());
-                const now = Date.now();
-                const missed = (saved.timers ?? []).filter(t => t.endsAt > 0 && t.endsAt <= now);
+                const missed = root.due(saved.timers ?? [], Date.now());
                 root.nextId = saved.nextId ?? 1;
                 root.timers = (saved.timers ?? []).filter(t => !missed.includes(t));
                 for (const t of missed)

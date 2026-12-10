@@ -40,9 +40,7 @@ Item {
             id: recIcon
             anchors.verticalCenter: parent.verticalCenter
             text: ScreenRecState.recording ? root.iconRec : root.iconIdle
-            // Fixed red rather than a palette slot - wallust palettes are often too
-            // muted for any of them to read as "recording".
-            color: ScreenRecState.recording ? "#ff4d4d" : Theme.text
+            color: ScreenRecState.recording ? Theme.error : Theme.text
             font.family: Theme.fontFamily
             font.pixelSize: ScreenRecState.recording ? Theme.fontSize - 4 : Theme.fontSize
 
@@ -65,21 +63,12 @@ Item {
         }
     }
 
-    MouseArea {
-        anchors.fill: parent
-        // Reaches up through the gap above the pill to the screen edge
-        // (overshoot past the bar's top is simply off-surface).
-        anchors.topMargin: -Theme.barHeight
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onEntered: opener.hoverEntered()
-        onExited: opener.hoverExited()
+    PillMouseArea {
+        opener: opener
+        leftFloats: false
         onClicked: mouse => {
-            if (mouse.button === Qt.RightButton) {
-                opener.toggle();
+            if (mouse.button === Qt.RightButton)
                 return;
-            }
             root.previewOpen = false;
             ScreenRecState.run(["toggle"]);
         }

@@ -41,22 +41,12 @@ Item {
         }
     }
 
-    MouseArea {
-        anchors.fill: parent
-        // Reaches up through the gap above the pill to the screen edge
-        // (overshoot past the bar's top is simply off-surface).
-        anchors.topMargin: -Theme.barHeight
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onEntered: opener.hoverEntered()
-        onExited: opener.hoverExited()
-        onPositionChanged: mouse => opener.hoverMoved(mapToItem(null, mouse.x, mouse.y))
+    PillMouseArea {
+        opener: opener
+        rightDocks: false
         onClicked: mouse => {
             if (mouse.button === Qt.RightButton)
                 NotificationsStore.clearInbox();
-            else
-                opener.toggleFloating();
         }
     }
 

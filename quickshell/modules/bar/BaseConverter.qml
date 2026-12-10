@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import qs.modules.theme
+import qs.modules.common
 
 // UnitToolsPreview's "Base" tab: one 32-bit unsigned value shown as hex,
 // dec and bin (edit any, the others follow) and as a clickable bit grid,
@@ -64,74 +65,34 @@ Column {
 
     Component.onCompleted: root.setValue(0, null)
 
-    component Field: Rectangle {
-        id: fieldBox
-
-        property alias input: input
-        property string prefix
-        property var validator
-        property int index
-
-        width: parent.width
-        height: 26
-        radius: 4
-        color: Theme.hoverBg
-        border.color: Theme.pillBorder
-        border.width: 1
-
-        Text {
-            id: prefixText
-            anchors.left: parent.left
-            anchors.leftMargin: 6
-            anchors.verticalCenter: parent.verticalCenter
-            width: 26
-            text: fieldBox.prefix
-            color: Theme.dimText
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSize - 4
-        }
-
-        TextInput {
-            id: input
-            anchors.left: prefixText.right
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.margins: 6
-            anchors.leftMargin: 4
-            verticalAlignment: TextInput.AlignVCenter
-            clip: true
-            validator: fieldBox.validator
-            color: Theme.text
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSize - 3
-            selectByMouse: true
-            Keys.onPressed: event => root.fieldKey?.(event, fieldBox.index)
-        }
-    }
-
-    Field {
+    InputBox {
         id: hexBox
+        width: parent.width
         prefix: "hex"
-        index: 0
+        clipText: true
+        onKeyPressed: event => root.fieldKey?.(event, 0)
         validator: RegularExpressionValidator {
             regularExpression: /^(0[xX])?[0-9a-fA-F_ ]{0,9}$/
         }
         input.onTextEdited: root.edited(hexField, 16)
     }
-    Field {
+    InputBox {
         id: decBox
+        width: parent.width
         prefix: "dec"
-        index: 1
+        clipText: true
+        onKeyPressed: event => root.fieldKey?.(event, 1)
         validator: RegularExpressionValidator {
             regularExpression: /^\d{0,10}$/
         }
         input.onTextEdited: root.edited(decField, 10)
     }
-    Field {
+    InputBox {
         id: binBox
+        width: parent.width
         prefix: "bin"
-        index: 2
+        clipText: true
+        onKeyPressed: event => root.fieldKey?.(event, 2)
         validator: RegularExpressionValidator {
             regularExpression: /^(0[bB])?[01_ ]{0,39}$/
         }
@@ -142,6 +103,7 @@ Column {
     property alias hexField: hexBox.input
     property alias decField: decBox.input
     property alias binField: binBox.input
+    property alias rangeField: rangeBox.input
 
     // Bit grid: bytes 3..0 top to bottom, bit 31 at the top left. Click a
     // bit to flip it.
@@ -205,37 +167,14 @@ Column {
         width: parent.width
         spacing: 8
 
-        Rectangle {
+        InputBox {
+            id: rangeBox
             width: 70
-            height: 26
-            radius: 4
-            color: Theme.hoverBg
-            border.color: Theme.pillBorder
-            border.width: 1
-
-            TextInput {
-                id: rangeField
-                anchors.fill: parent
-                anchors.margins: 6
-                verticalAlignment: TextInput.AlignVCenter
-                validator: RegularExpressionValidator {
-                    regularExpression: /^\d{0,2}(:\d{0,2})?$/
-                }
-                color: Theme.text
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSize - 3
-                selectByMouse: true
-                Keys.onPressed: event => root.fieldKey?.(event, 3)
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: rangeField.text.length === 0
-                    text: "7:4"
-                    color: Theme.dimText
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSize - 3
-                }
+            placeholder: "7:4"
+            validator: RegularExpressionValidator {
+                regularExpression: /^\d{0,2}(:\d{0,2})?$/
             }
+            onKeyPressed: event => root.fieldKey?.(event, 3)
         }
 
         Text {

@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.modules.theme
+import qs.modules.common
 
 // Click to pick a colour off the screen with hyprpicker: its zoom lens
 // shows the colour under the cursor, and the click copies it (hex) to the
@@ -16,12 +17,8 @@ Text {
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
 
-    MouseArea {
-        anchors.fill: parent
-        // Reaches up through the gap above the pill to the screen edge
-        // (overshoot past the bar's top is simply off-surface).
-        anchors.topMargin: -Theme.barHeight
-        cursorShape: Qt.PointingHandCursor
+    PillMouseArea {
+        acceptedButtons: Qt.LeftButton
         onClicked: Quickshell.execDetached(["hyprpicker", "-a"])
     }
 }

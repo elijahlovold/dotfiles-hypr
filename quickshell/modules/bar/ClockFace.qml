@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import qs.modules.theme
+import "../common/Format.js" as Format
 
 // One of seven clock designs, drawn for the epoch-ms time in `now` (the owner
 // drives it, e.g. ClockPreview's FrameAnimation - nothing here ticks on its
@@ -14,21 +15,23 @@ import qs.modules.theme
 Item {
     id: face
 
-    property int design: 0
+    // Design by name (see `designs`); an unknown name shows the first.
+    property string design: ""
     property real now: Date.now()
 
+    // The designs, in n/p order - the one list of them (ClockState and
+    // ClockConfig refer to them by name).
     readonly property var designs: [
-        { name: "Wall", readout: true },
-        { name: "Flip", readout: false },
-        { name: "Seven-segment", readout: false },
-        { name: "Tape", readout: true },
-        { name: "HUD", readout: false },
-        { name: "Binary", readout: true },
-        { name: "Orbital", readout: true }
+        { name: "Wall", readout: true, face: wallFace },
+        { name: "Flip", readout: false, face: flipFace },
+        { name: "Seven-segment", readout: false, face: segFace },
+        { name: "Tape", readout: true, face: tapeFace },
+        { name: "HUD", readout: false, face: hudFace },
+        { name: "Binary", readout: true, face: binaryFace },
+        { name: "Orbital", readout: true, face: orbitalFace }
     ]
-    readonly property int count: face.designs.length
-    readonly property string name: face.designs[face.design]?.name ?? ""
-    readonly property bool showReadout: face.designs[face.design]?.readout ?? true
+    readonly property int index: Math.max(0, face.designs.findIndex(d => d.name === face.design))
+    readonly property bool showReadout: face.designs[face.index].readout
 
     readonly property real faceW: 300
     readonly property real faceH: 220
@@ -53,10 +56,17 @@ Item {
     readonly property real hourF: face.hours % 12 + face.minF / 60
     readonly property real dayF: face.hours + face.minF / 60
 
-    function pad(n, w) {
-        return String(n).padStart(w ?? 2, "0");
+    // Date parts change once a day (or with the UTC offset), not per frame:
+    // they hang off ints, which only notify when their value changes.
+    readonly property int tzOffset: -face.t.getTimezoneOffset() // minutes east of UTC
+    readonly property int dayKey: Math.floor((face.now + face.tzOffset * 60000) / 86400000)
+    // Local noon of today (noon so a DST hour either way stays on the day).
+    readonly property var day: new Date(face.dayKey * 86400000 + 43200000 - face.tzOffset * 60000)
+
+    function pad3(n) {
+        return String(n).padStart(3, "0");
     }
-    readonly property string stamp: face.pad(face.hours) + ":" + face.pad(face.minutes) + ":" + face.pad(face.seconds) + "." + face.pad(face.millis, 3)
+    readonly property string stamp: Format.pad2(face.hours) + ":" + Format.pad2(face.minutes) + ":" + Format.pad2(face.seconds) + "." + face.pad3(face.millis)
 
     // ── Palette ──────────────────────────────────────────────────────────
     readonly property color ink: Theme.text
@@ -76,7 +86,7 @@ Item {
         y: face.showReadout ? 0 : face.readoutH / 2
         width: face.faceW
         height: face.faceH
-        sourceComponent: [wallFace, flipFace, segFace, tapeFace, hudFace, binaryFace, orbitalFace][face.design] ?? wallFace
+        sourceComponent: face.designs[face.index].face
     }
 
     Row {
@@ -85,14 +95,14 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: face.faceH + 4
         Text {
-            text: face.pad(face.hours) + ":" + face.pad(face.minutes) + ":" + face.pad(face.seconds)
+            text: Format.pad2(face.hours) + ":" + Format.pad2(face.minutes) + ":" + Format.pad2(face.seconds)
             color: face.ink
             font.family: face.mono
             font.pixelSize: 22
             font.bold: true
         }
         Text {
-            text: "." + face.pad(face.millis, 3)
+            text: "." + face.pad3(face.millis)
             color: face.accent
             font.family: face.mono
             font.pixelSize: 22
@@ -427,21 +437,21 @@ Item {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: -14
                 spacing: 6
-                FlipCard { value: face.pad(face.hours) }
+                FlipCard { value: Format.pad2(face.hours) }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 16
                     Dot { size: 7; x: 0; y: 0; color: face.dim }
                     Dot { size: 7; x: 0; y: 0; color: face.dim }
                 }
-                FlipCard { value: face.pad(face.minutes) }
+                FlipCard { value: Format.pad2(face.minutes) }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 16
                     Dot { size: 7; x: 0; y: 0; color: face.dim }
                     Dot { size: 7; x: 0; y: 0; color: face.dim }
                 }
-                FlipCard { value: face.pad(face.seconds) }
+                FlipCard { value: Format.pad2(face.seconds) }
             }
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -454,7 +464,7 @@ Item {
                 Text {
                     id: msText
                     anchors.centerIn: parent
-                    text: "." + face.pad(face.millis, 3)
+                    text: "." + face.pad3(face.millis)
                     color: face.accent
                     font.family: face.mono
                     font.pixelSize: 22
@@ -491,7 +501,7 @@ Item {
                         required property string modelData
                         required property int index
                         text: modelData
-                        color: index === face.t.getDay() ? lcd.on : lcd.off
+                        color: index === face.day.getDay() ? lcd.on : lcd.off
                         font.family: face.mono
                         font.pixelSize: 10
                         font.bold: true
@@ -536,7 +546,7 @@ Item {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: lcd.height / 2 + 46
-                text: "24H  ·  " + Qt.formatDate(face.t, "dd MMM yyyy").toUpperCase()
+                text: "24H  ·  " + Qt.formatDate(face.day, "dd MMM yyyy").toUpperCase()
                 color: Theme.withAlpha(face.accent, 0.6)
                 font.family: face.mono
                 font.pixelSize: 10
@@ -592,7 +602,9 @@ Item {
                 width: 220
                 height: 220
                 // Slow counter-rotating dashed rim
-                Arc { radius: 106; start: -face.secF * 6; sweep: 300; stroke: 1; color: face.dim; strokeStyle: ShapePath.DashLine }
+                // (fixed arc, turned as a whole: rotating the Shape is
+                // cheaper than rebuilding its path every frame)
+                Arc { radius: 106; rotation: -face.secF * 6; sweep: 300; stroke: 1; color: face.dim; strokeStyle: ShapePath.DashLine }
                 // 24 hour segments
                 Repeater {
                     model: 24
@@ -624,7 +636,7 @@ Item {
                 }
                 // Millisecond sweep + scanner
                 Arc { radius: 64; sweep: face.millis * 0.36; stroke: 2; color: face.accent }
-                Arc { radius: 60; start: face.millis * 0.36 - 40; sweep: 40; stroke: 6; color: Theme.withAlpha(face.accent, 0.18) }
+                Arc { radius: 60; rotation: face.millis * 0.36 - 40; sweep: 40; stroke: 6; color: Theme.withAlpha(face.accent, 0.18) }
                 Column {
                     anchors.centerIn: parent
                     spacing: -2
@@ -638,7 +650,7 @@ Item {
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: face.pad(face.hours) + ":" + face.pad(face.minutes)
+                        text: Format.pad2(face.hours) + ":" + Format.pad2(face.minutes)
                         color: face.ink
                         font.family: face.mono
                         font.pixelSize: 30
@@ -646,7 +658,7 @@ Item {
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: face.pad(face.seconds) + "." + face.pad(face.millis, 3)
+                        text: Format.pad2(face.seconds) + "." + face.pad3(face.millis)
                         color: face.accent
                         font.family: face.mono
                         font.pixelSize: 15
@@ -659,8 +671,8 @@ Item {
                 spacing: 2
                 Text { text: "UTC"; color: face.dim; font.family: face.mono; font.pixelSize: 9 }
                 Text {
-                    readonly property int off: -face.t.getTimezoneOffset()
-                    text: (off >= 0 ? "+" : "-") + face.pad(Math.floor(Math.abs(off) / 60)) + face.pad(Math.abs(off) % 60)
+                    readonly property int off: face.tzOffset
+                    text: (off >= 0 ? "+" : "-") + Format.pad2(Math.floor(Math.abs(off) / 60)) + Format.pad2(Math.abs(off) % 60)
                     color: face.ink
                     font.family: face.mono
                     font.pixelSize: 11
@@ -674,7 +686,7 @@ Item {
                 Text { anchors.right: parent.right; text: "DOY"; color: face.dim; font.family: face.mono; font.pixelSize: 9 }
                 Text {
                     anchors.right: parent.right
-                    text: face.pad(Math.floor((face.t - new Date(face.t.getFullYear(), 0, 0)) / 86400000), 3)
+                    text: face.pad3(Math.floor((face.day - new Date(face.day.getFullYear(), 0, 0)) / 86400000))
                     color: face.ink
                     font.family: face.mono
                     font.pixelSize: 11

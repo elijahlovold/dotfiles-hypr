@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import qs.modules.theme
 import qs.modules.overlay
+import "../common/Format.js" as Format
 
 // Clock popup, opened from Clock.qml (hover/right-click docked, left-click
 // floating). Shows the current time to the millisecond on the ClockFace
@@ -25,17 +26,16 @@ PillPopup {
     floatZoom: 2.2
 
     property real now: Date.now()
-    readonly property var t: new Date(popup.now)
-    readonly property int count: ClockState.names.length
-    readonly property int design: Math.max(0, Math.min(popup.count - 1, ClockState.design))
 
     FrameAnimation {
         running: popup.visible
         onTriggered: popup.now = Date.now()
     }
 
+    // Design `i` in ClockFace.designs order, wrapping around.
     function pick(i) {
-        ClockState.design = ((i % popup.count) + popup.count) % popup.count;
+        const n = face.designs.length;
+        ClockState.design = face.designs[((i % n) + n) % n].name;
     }
 
     // First `y` of a `yy`; any other key cancels it.
@@ -47,9 +47,9 @@ PillPopup {
             popup.copy(face.stamp);
         popup.yankPending = yank && !popup.yankPending;
         if (name === "next")
-            popup.pick(popup.design + count);
+            popup.pick(face.index + count);
         else if (name === "prev")
-            popup.pick(popup.design - count);
+            popup.pick(face.index - count);
     }
 
     // What was last copied, shown briefly in place of the unix line.
@@ -67,10 +67,6 @@ PillPopup {
         onTriggered: popup.copied = ""
     }
 
-    function pad(n, w) {
-        return String(n).padStart(w ?? 2, "0");
-    }
-
     // ISO-8601 week number.
     function isoWeek(d) {
         const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -78,9 +74,11 @@ PillPopup {
         return Math.ceil(((x - Date.UTC(x.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
     }
 
+    // Off the face's day/offset, which only change once a day (or with the
+    // zone), so the date line isn't rebuilt every frame.
     readonly property string utcOffset: {
-        const off = -popup.t.getTimezoneOffset();
-        return "UTC" + (off >= 0 ? "+" : "-") + popup.pad(Math.floor(Math.abs(off) / 60)) + ":" + popup.pad(Math.abs(off) % 60);
+        const off = face.tzOffset;
+        return "UTC" + (off >= 0 ? "+" : "-") + Format.pad2(Math.floor(Math.abs(off) / 60)) + ":" + Format.pad2(Math.abs(off) % 60);
     }
 
     Item {
@@ -96,7 +94,7 @@ PillPopup {
 
             ClockFace {
                 id: face
-                design: popup.design
+                design: ClockState.design
                 now: popup.now
 
                 MouseArea {
@@ -109,7 +107,7 @@ PillPopup {
             Text {
                 width: face.width
                 horizontalAlignment: Text.AlignHCenter
-                text: Qt.formatDate(popup.t, "dddd, d MMMM yyyy") + "  ·  W" + popup.isoWeek(popup.t) + "  ·  " + popup.utcOffset
+                text: Qt.formatDate(face.day, "dddd, d MMMM yyyy") + "  ·  W" + popup.isoWeek(face.day) + "  ·  " + popup.utcOffset
                 color: Theme.dimText
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSize - 4

@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.modules.common
 
 // Every disk's filesystems + MTP phones from scripts/hypr-usb, re-listed
 // only when something actually changes - no polling (fill levels can drift
@@ -20,79 +20,44 @@ Singleton {
     property string phoneMount: ""
 
     function refresh() {
-        debounce.restart();
+        lister.request();
     }
 
-    Process {
-        id: listProc
+    // Only reassign what actually changed, so bindings (and the popup's
+    // Repeaters) aren't re-evaluated for a re-list that found nothing new.
+    function setIfChanged(prop, value) {
+        if (JSON.stringify(root[prop]) !== JSON.stringify(value))
+            root[prop] = value;
+    }
+
+    CoalescedProcess {
+        id: lister
         command: ["hypr-usb", "list"]
-        stdout: StdioCollector {
-            id: listOut
-            onStreamFinished: {
-                try {
-                    const data = JSON.parse(listOut.text);
-                    root.drives = data.drives;
-                    root.phones = data.phones;
-                    root.phoneMount = data.phoneMount;
-                } catch (e) {
-                    root.drives = [];
-                    root.phones = [];
-                    root.phoneMount = "";
-                }
-            }
-        }
-        // An event that landed mid-list would otherwise be lost.
-        onExited: {
-            if (root.pending) {
-                root.pending = false;
-                listProc.running = true;
-            }
-        }
-    }
-    property bool pending: false
-
-    Timer {
-        id: debounce
-        interval: 400
-        onTriggered: {
-            if (listProc.running)
-                root.pending = true;
-            else
-                listProc.running = true;
+        debounce: 400
+        onFinished: text => {
+            let data = null;
+            try {
+                data = JSON.parse(text);
+            } catch (e) {}
+            root.setIfChanged("drives", data?.drives ?? []);
+            root.setIfChanged("phones", data?.phones ?? []);
+            root.phoneMount = data?.phoneMount ?? "";
         }
     }
 
-    Process {
-        id: udevWatch
-        running: true
+    // Watchers shouldn't exit; if one does it's brought back, and we resync
+    // in case an event was missed in between.
+    WatchedProcess {
         command: ["udevadm", "monitor", "--udev", "--subsystem-match=block", "--subsystem-match=usb"]
-        stdout: SplitParser {
-            onRead: root.refresh()
-        }
-        onExited: restartWatchers.start()
+        onRead: root.refresh()
+        onRestarted: root.refresh()
     }
 
-    Process {
-        id: mountWatch
-        running: true
+    WatchedProcess {
         command: ["findmnt", "--poll", "--noheadings", "--output", "ACTION"]
-        stdout: SplitParser {
-            onRead: root.refresh()
-        }
-        onExited: restartWatchers.start()
+        onRead: root.refresh()
+        onRestarted: root.refresh()
     }
 
-    // Watchers shouldn't exit; if one does, bring it back and resync in case
-    // an event was missed in between.
-    Timer {
-        id: restartWatchers
-        interval: 2000
-        onTriggered: {
-            udevWatch.running = true;
-            mountWatch.running = true;
-            root.refresh();
-        }
-    }
-
-    Component.onCompleted: listProc.running = true
+    Component.onCompleted: lister.run()
 }

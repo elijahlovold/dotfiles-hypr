@@ -42,9 +42,7 @@ Row {
         }
     }
 
-    // Tasks / background sync - full-bar only (Pomodoro was previously
-    // ungated/shown on both bars; if re-enabled, give it its own pill
-    // instead of putting it here, or it'll disappear from the short bar).
+    // Tasks / background sync - full-bar only.
     Loader {
         active: root.full
         visible: active
@@ -80,14 +78,11 @@ Row {
     }
 
     // System - GPU | CPU | Mem, grouped in SysMon so hovering any of them
-    // opens the resource monitor popup. Re-enabling Hueshift/DiskIo below
-    // needs a Separator {} added next to them too.
+    // opens the resource monitor popup.
     Pill {
-        // Loader { active: root.full; sourceComponent: Hueshift {} }
         SysMon {
             full: root.full
         }
-        // Loader { active: root.full; sourceComponent: DiskIo {} }
     }
 
     // Dev boards - collapses to nothing whenever no ttyUSB*/ttyACM* device

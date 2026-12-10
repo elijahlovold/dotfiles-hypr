@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import qs.modules.theme
 import qs.modules.overlay
+import "../common/Format.js" as Format
 
 // Month-grid popup, right-click-toggled open from Today.qml. Same pipeline
 // as MusicPreview.qml: the calendar grid itself is pure QML/JS (Date math),
@@ -39,19 +40,11 @@ PillPopup {
     property var hoverDate: null
     readonly property var agendaDate: popup.hoverDate ?? popup.cursor
 
-    function pad2(n) {
-        return String(n).padStart(2, "0");
-    }
-
-    function isoDate(d) {
-        return d.getFullYear() + "-" + popup.pad2(d.getMonth() + 1) + "-" + popup.pad2(d.getDate());
-    }
-
     // Daily notes live at ~/vault/Calendar/<year>/<date>.md (what
     // todays-notes creates). Read directly - todays-notes would create the
     // note for every day the mouse crosses.
     readonly property string agendaPath: popup.floating
-        ? Quickshell.env("HOME") + "/vault/Calendar/" + popup.agendaDate.getFullYear() + "/" + popup.isoDate(popup.agendaDate) + ".md"
+        ? Quickshell.env("HOME") + "/vault/Calendar/" + popup.agendaDate.getFullYear() + "/" + Format.isoDate(popup.agendaDate) + ".md"
         : ""
     property var agendaLines: []
     property bool agendaMissing: false
@@ -354,9 +347,7 @@ PillPopup {
     // Opens in a new terminal in place of the popup (PillPopup.launch), so
     // the terminal takes the keyboard when it maps.
     function openDailyNote(year, month, day) {
-        const date = String(year) + "-"
-            + String(month + 1).padStart(2, "0") + "-"
-            + String(day).padStart(2, "0");
+        const date = Format.isoDate(new Date(year, month, day));
         popup.launch([
             "alacritty", "-e", "sh", "-c", 'nvim "$(todays-notes "$1")"', "sh", date
         ]);

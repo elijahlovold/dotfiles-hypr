@@ -44,7 +44,7 @@ Item {
             text: root.iconServer + "  " + (HomelabState.servicesError.length > 0 && HomelabState.totalCount === 0
                     ? "?" : HomelabState.upCount + "/" + HomelabState.totalCount)
             color: HomelabState.upCount < HomelabState.totalCount || HomelabState.servicesError.length > 0
-                   ? "#ff4d4d" : Theme.text
+                   ? Theme.error : Theme.text
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSize
         }
@@ -59,23 +59,8 @@ Item {
         }
     }
 
-    MouseArea {
-        anchors.fill: parent
-        // Reaches up through the gap above the pill to the screen edge
-        // (overshoot past the bar's top is simply off-surface).
-        anchors.topMargin: -Theme.barHeight
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onEntered: opener.hoverEntered()
-        onExited: opener.hoverExited()
-        onPositionChanged: mouse => opener.hoverMoved(mapToItem(null, mouse.x, mouse.y))
-        onClicked: mouse => {
-            if (mouse.button === Qt.RightButton)
-                opener.toggle();
-            else
-                opener.toggleFloating();
-        }
+    PillMouseArea {
+        opener: opener
     }
 
     PopupOpener {

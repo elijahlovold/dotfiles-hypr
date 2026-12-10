@@ -1,13 +1,13 @@
 import QtQuick
-import Quickshell.Io
 import qs.modules.theme
 
+// Memory readout; sampled in SysStats (shared by both bars).
 Text {
     id: root
 
     property bool full: true
-    property real usedKb: 0
-    property real totalKb: 1
+    readonly property real usedKb: SysStats.memUsedKb
+    readonly property real totalKb: SysStats.memTotalKb
     readonly property string icon: String.fromCharCode(0xf1c0) // fa-database
 
     function fmt(kb) {
@@ -20,24 +20,4 @@ Text {
     color: Theme.text
     font.family: Theme.fontFamily
     font.pixelSize: Theme.fontSize
-
-    FileView {
-        id: meminfoFile
-        path: "/proc/meminfo"
-    }
-
-    Timer {
-        interval: 3000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            meminfoFile.reload();
-            const text = meminfoFile.text();
-            const total = Number(text.match(/MemTotal:\s+(\d+)/)?.[1] ?? 1);
-            const available = Number(text.match(/MemAvailable:\s+(\d+)/)?.[1] ?? 0);
-            root.totalKb = total;
-            root.usedKb = total - available;
-        }
-    }
 }

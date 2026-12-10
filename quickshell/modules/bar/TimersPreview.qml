@@ -16,9 +16,7 @@ PillPopup {
 
     readonly property var parsed: TimersState.parse(field.text)
     readonly property bool invalid: field.text.trim().length > 0 && popup.parsed === null
-    // Fixed red, as in ScreenRec - wallust palettes are often too muted
-    // for any slot to read as an error.
-    readonly property color errorColor: "#ff4d4d"
+    readonly property color errorColor: Theme.error
 
     function startTyped() {
         if (!popup.parsed)

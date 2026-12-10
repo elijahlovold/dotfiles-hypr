@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.modules.theme
 import qs.modules.overlay
+import qs.modules.common
 
 // EE calculators, opened from EECalc.qml - pure JS (EEMath), no process:
 //   Divider  - fill any three of Vin/R1/R2/Vout and the fourth is solved;
@@ -98,7 +99,7 @@ PillPopup {
     component Field: Row {
         id: fieldRow
 
-        property alias input: input
+        property alias input: box.input
         property string label
         property string unit
         property string placeholder
@@ -115,35 +116,13 @@ PillPopup {
             font.pixelSize: Theme.fontSize - 3
         }
 
-        Rectangle {
+        InputBox {
+            id: box
             width: parent.width - 36 - 28 - 16
-            height: 26
-            radius: 4
-            color: Theme.hoverBg
-            border.color: input.text.trim().length > 0 && !isFinite(fieldRow.unit === "mA" ? parseFloat(input.text) : EEMath.parse(input.text)) ? popup.errorColor : Theme.pillBorder
-            border.width: 1
-
-            TextInput {
-                id: input
-                anchors.fill: parent
-                anchors.margins: 6
-                verticalAlignment: TextInput.AlignVCenter
-                clip: true
-                color: Theme.text
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSize - 3
-                selectByMouse: true
-                Keys.onPressed: event => popup.fieldKey(event, input)
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: input.text.length === 0
-                    text: fieldRow.placeholder
-                    color: Theme.dimText
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSize - 3
-                }
-            }
+            clipText: true
+            placeholder: fieldRow.placeholder
+            error: box.input.text.trim().length > 0 && !isFinite(fieldRow.unit === "mA" ? parseFloat(box.input.text) : EEMath.parse(box.input.text))
+            onKeyPressed: event => popup.fieldKey(event, box.input)
         }
 
         Text {
@@ -169,9 +148,7 @@ PillPopup {
         font.pixelSize: Theme.fontSize - 4
     }
 
-    // Fixed red, as in ScreenRec - wallust palettes are often too muted
-    // for any slot to read as an error.
-    readonly property color errorColor: "#ff4d4d"
+    readonly property color errorColor: Theme.error
 
     Item {
         id: card
@@ -184,28 +161,12 @@ PillPopup {
             width: parent.width - 32
             spacing: 8
 
-            Row {
+            TabStrip {
                 spacing: 12
                 bottomPadding: 4
-
-                Repeater {
-                    model: popup.tabs
-                    delegate: Text {
-                        required property string modelData
-                        required property int index
-                        text: modelData
-                        color: popup.tab === index ? Theme.accent : Theme.dimText
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSize - 3
-                        font.bold: popup.tab === index
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: popup.switchTab(index)
-                        }
-                    }
-                }
+                tabs: popup.tabs
+                current: popup.tab
+                onTabClicked: index => popup.switchTab(index)
             }
 
             // ---- Divider ----

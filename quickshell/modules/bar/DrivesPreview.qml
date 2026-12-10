@@ -4,7 +4,9 @@ import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import qs.modules.theme
+import qs.modules.common
 import qs.modules.overlay
+import "../common/Format.js" as Format
 
 // Drive/phone popup, opened from Drives.qml. Every disk's filesystems, the
 // removable ones first.
@@ -40,7 +42,7 @@ PillPopup {
     property string errorPath: ""
     readonly property bool busy: actionProc.running
 
-    readonly property color errorColor: "#ff4d4d"
+    readonly property color errorColor: Theme.error
     readonly property color trackColor: Theme.withAlpha(Theme.foreground, 0.12)
     readonly property real gib: 1024 * 1024 * 1024
 
@@ -76,16 +78,6 @@ PillPopup {
         popup.errorPath = "";
         actionProc.command = ["hypr-usb"].concat(args);
         actionProc.running = true;
-    }
-
-    function fmtBytes(b) {
-        const units = ["B", "K", "M", "G", "T", "P"];
-        let v = Number(b) || 0, i = 0;
-        while (v >= 1024 && i < units.length - 1) {
-            v /= 1024;
-            i++;
-        }
-        return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + units[i];
     }
 
     // Used fraction, or -1 when unmounted / not reported.
@@ -171,123 +163,6 @@ PillPopup {
     // Fill levels have no event of their own - re-list on open.
     Component.onCompleted: popup.actionFinished()
 
-    // Small clickable glyph used for the per-tile actions.
-    component IconButton: Text {
-        id: iconButton
-        signal triggered
-        property bool danger: false
-
-        color: iconMa.containsMouse ? (iconButton.danger ? popup.errorColor : Theme.accent) : Theme.dimText
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize - 1
-        anchors.verticalCenter: parent?.verticalCenter
-
-        MouseArea {
-            id: iconMa
-            anchors.fill: parent
-            anchors.margins: -4
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: iconButton.triggered()
-        }
-    }
-
-    // Outlined glyph + label button (floating layout).
-    component TextButton: Rectangle {
-        id: textButton
-        signal triggered
-        property string icon: ""
-        property string label: ""
-        property bool danger: false
-
-        implicitWidth: buttonRow.implicitWidth + 16
-        implicitHeight: 24
-        radius: 6
-        color: buttonMa.containsMouse ? Theme.hoverBg : "transparent"
-        border.width: 1
-        border.color: buttonMa.containsMouse && textButton.danger ? popup.errorColor : Theme.pillBorder
-
-        Row {
-            id: buttonRow
-            anchors.centerIn: parent
-            spacing: 6
-            Text {
-                text: textButton.icon
-                color: buttonMa.containsMouse ? (textButton.danger ? popup.errorColor : Theme.accent) : Theme.dimText
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSize - 3
-            }
-            Text {
-                text: textButton.label
-                color: Theme.text
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSize - 4
-            }
-        }
-
-        MouseArea {
-            id: buttonMa
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: textButton.triggered()
-        }
-    }
-
-    // % used ring: a full track (dashed when there's no figure) and the
-    // used arc over it from 12 o'clock.
-    component Ring: Item {
-        id: ring
-        property real frac: -1
-        property color color: Theme.accent
-        property bool dashed: ring.frac < 0
-        property real thickness: 4
-        default property alias inner: ringInner.data
-
-        implicitWidth: 44
-        implicitHeight: 44
-
-        Shape {
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-
-            ShapePath {
-                strokeColor: popup.trackColor
-                strokeWidth: ring.thickness
-                fillColor: "transparent"
-                strokeStyle: ring.dashed ? ShapePath.DashLine : ShapePath.SolidLine
-                dashPattern: [1.2, 1.4]
-                PathAngleArc {
-                    centerX: ring.width / 2
-                    centerY: ring.height / 2
-                    radiusX: (ring.width - ring.thickness) / 2
-                    radiusY: radiusX
-                    startAngle: 0
-                    sweepAngle: 360
-                }
-            }
-            ShapePath {
-                strokeColor: ring.frac > 0 ? ring.color : "transparent"
-                strokeWidth: ring.thickness
-                fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                PathAngleArc {
-                    centerX: ring.width / 2
-                    centerY: ring.height / 2
-                    radiusX: (ring.width - ring.thickness) / 2
-                    radiusY: radiusX
-                    startAngle: -90
-                    sweepAngle: 360 * Math.max(0, ring.frac)
-                }
-            }
-        }
-
-        Item {
-            id: ringInner
-            anchors.fill: parent
-        }
-    }
-
     component Chip: Rectangle {
         id: chip
         property string text: ""
@@ -345,13 +220,17 @@ PillPopup {
             onClicked: tile.clicked()
         }
 
-        Ring {
+        // % used: dashed track while there's no figure.
+        UsageRing {
             id: tileRing
             anchors.left: parent.left
             anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            frac: tile.frac
+            fraction: tile.frac
             color: tile.ringColor
+            trackColor: popup.trackColor
+            dashed: tile.frac < 0
+            hideEmpty: true
 
             Text {
                 anchors.centerIn: parent
@@ -426,16 +305,23 @@ PillPopup {
     Item {
         id: card
         width: popup.floating ? 780 : 340
-        height: (popup.floating ? floatLayout.implicitHeight : dockLayout.implicitHeight) + 32
+        height: (layoutLoader.item?.implicitHeight ?? 0) + 32
 
-        // ── Docked: ring bento ───────────────────────────────────────────
+        Loader {
+            id: layoutLoader
+            x: 16
+            y: 16
+            width: card.width - 32
+            sourceComponent: popup.floating ? floatView : dockView
+        }
+    }
+
+    // ── Docked: ring bento ───────────────────────────────────────────────
+    Component {
+        id: dockView
+
         Column {
             id: dockLayout
-            visible: !popup.floating
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: parent.top
-            anchors.topMargin: 16
-            width: parent.width - 32
             spacing: 8
 
             Item {
@@ -466,7 +352,7 @@ PillPopup {
 
                         width: tileGrid.tileWidth
                         title: popup.displayName(modelData)
-                        meta: popup.fmtBytes(modelData.size) + " · " + modelData.fstype
+                        meta: Format.bytes(modelData.size) + " · " + modelData.fstype
                         frac: popup.usedFrac(modelData)
                         ringColor: driveTile.frac >= 0.95 ? popup.errorColor : Theme.accent
                         ringText: driveTile.frac >= 0
@@ -550,14 +436,14 @@ PillPopup {
                 wrapMode: Text.Wrap
             }
         }
+    }
 
-        // ── Floating: storage map + handset ──────────────────────────────
+    // ── Floating: storage map + handset ──────────────────────────────────
+    Component {
+        id: floatView
+
         Row {
             id: floatLayout
-            visible: popup.floating
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: parent.top
-            anchors.topMargin: 16
             spacing: 20
 
             Column {
@@ -623,7 +509,7 @@ PillPopup {
                                 }
                                 Text {
                                     anchors.baseline: diskModel.baseline
-                                    text: diskBlock.modelData.path + " · " + popup.fmtBytes(diskBlock.modelData.size)
+                                    text: diskBlock.modelData.path + " · " + Format.bytes(diskBlock.modelData.size)
                                           + (diskBlock.modelData.removable ? "" : " · internal")
                                     color: Theme.dimText
                                     font.family: Theme.fontFamily
@@ -636,8 +522,10 @@ PillPopup {
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 danger: true
+                                implicitHeight: 24
+                                radius: 6
                                 icon: String.fromCodePoint(0xf01ea) // md-eject
-                                label: "Eject"
+                                text: "Eject"
                                 onTriggered: popup.run(["eject", diskBlock.modelData.path], "Ejecting " + diskBlock.modelData.path + "…", diskBlock.modelData.path)
                             }
                         }
@@ -667,14 +555,18 @@ PillPopup {
 
                                     // Unmounted: hatched, like free space in GParted.
                                     Canvas {
+                                        id: hatch
+                                        // Repaints on resize and on a theme switch.
+                                        readonly property color stroke: popup.trackColor
                                         visible: !seg.mounted
                                         anchors.fill: parent
                                         anchors.margins: 1
                                         onWidthChanged: requestPaint()
+                                        onStrokeChanged: requestPaint()
                                         onPaint: {
                                             const ctx = getContext("2d");
                                             ctx.reset();
-                                            ctx.strokeStyle = popup.trackColor;
+                                            ctx.strokeStyle = hatch.stroke;
                                             ctx.lineWidth = 3.5;
                                             for (let x = -height; x < width; x += 10) {
                                                 ctx.beginPath();
@@ -728,9 +620,9 @@ PillPopup {
                                         Text {
                                             width: parent.width
                                             text: seg.chip === "working…" ? "working…"
-                                                  : seg.frac >= 0 ? popup.fmtBytes(seg.modelData.fsused) + " / " + popup.fmtBytes(seg.modelData.fssize)
-                                                  : seg.mounted ? popup.fmtBytes(seg.modelData.size)
-                                                  : popup.fmtBytes(seg.modelData.size) + " · not mounted"
+                                                  : seg.frac >= 0 ? Format.bytes(seg.modelData.fsused) + " / " + Format.bytes(seg.modelData.fssize)
+                                                  : seg.mounted ? Format.bytes(seg.modelData.size)
+                                                  : Format.bytes(seg.modelData.size) + " · not mounted"
                                             color: Theme.dimText
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.fontSize - 5
@@ -885,8 +777,10 @@ PillPopup {
                         delegate: TextButton {
                             required property var modelData
                             width: parent.width
+                            implicitHeight: 24
+                            radius: 6
                             icon: String.fromCodePoint(modelData.icon)
-                            label: modelData.label
+                            text: modelData.label
                             onTriggered: popup.run(modelData.args, modelData.msg, "phone")
                         }
                     }

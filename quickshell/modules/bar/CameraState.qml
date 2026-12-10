@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
+import qs.modules.common
 
 // V4L2 cameras for the Camera pill, through scripts/hypr-camera (device
 // list, PipeWire default, controls as JSON) and v4l2-ctl (setting
@@ -51,85 +52,47 @@ Singleton {
 
     // ── Device list ──────────────────────────────────────────────────────
     function refresh() {
-        listDebounce.restart();
+        lister.request();
     }
 
-    Process {
-        id: listProc
+    CoalescedProcess {
+        id: lister
         command: ["hypr-camera", "list"]
-        stdout: StdioCollector {
-            id: listOut
-            onStreamFinished: {
-                try {
-                    const data = JSON.parse(listOut.text);
-                    root.devices = data.devices;
-                    root.defaultPath = data.default;
-                } catch (e) {
-                    root.devices = [];
-                    root.defaultPath = "";
-                }
-            }
-        }
-        onExited: {
-            if (root.listPending) {
-                root.listPending = false;
-                listProc.running = true;
+        debounce: 300
+        onFinished: text => {
+            try {
+                const data = JSON.parse(text);
+                root.devices = data.devices;
+                root.defaultPath = data.default;
+            } catch (e) {
+                root.devices = [];
+                root.defaultPath = "";
             }
         }
     }
-    property bool listPending: false
 
-    Timer {
-        id: listDebounce
-        interval: 300
-        onTriggered: {
-            if (listProc.running)
-                root.listPending = true;
-            else
-                listProc.running = true;
-        }
-    }
-
-    Process {
-        id: udevWatch
-        running: true
+    // Watchers shouldn't exit (pw-metadata does when PipeWire restarts);
+    // they're brought back and resync.
+    WatchedProcess {
         command: ["udevadm", "monitor", "--udev", "--subsystem-match=video4linux"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (/video4linux/.test(line))
-                    root.refresh();
-            }
+        onRead: line => {
+            if (/video4linux/.test(line))
+                root.refresh();
         }
-        onExited: restartWatchers.start()
+        onRestarted: root.refresh()
     }
 
-    Process {
-        id: defaultWatch
-        running: true
+    WatchedProcess {
         command: ["pw-metadata", "-n", "default", "-m"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (/video\.source/.test(line))
-                    root.refresh();
-            }
+        onRead: line => {
+            if (/video\.source/.test(line))
+                root.refresh();
         }
-        onExited: restartWatchers.start()
+        onRestarted: root.refresh()
     }
 
     readonly property int videoNodeCount: Pipewire.nodes.values.filter(n => n.type === PwNodeType.VideoSource).length
     onVideoNodeCountChanged: root.refresh()
-
-    // Watchers shouldn't exit (pw-metadata does when PipeWire restarts);
-    // bring them back and resync.
-    Timer {
-        id: restartWatchers
-        interval: 2000
-        onTriggered: {
-            udevWatch.running = true;
-            defaultWatch.running = true;
-            root.refresh();
-        }
-    }
 
     // WirePlumber persists the choice, so it survives replugs and reboots.
     function setDefault(path) {
@@ -152,7 +115,12 @@ Singleton {
     }
     property bool infoPending: false
 
+    // Pending writes and their error belong to the camera being left: drop
+    // them, or the next v4l2-ctl call would send them to the new one.
     onPathChanged: {
+        root.queued = [];
+        flush.stop();
+        root.lastError = "";
         root.controls = [];
         root.infoPath = "";
         if (root.infoWanted > 0)
@@ -171,7 +139,7 @@ Singleton {
             onStreamFinished: {
                 // A set that went out after this read started would be
                 // overwritten by stale values; let the re-read land instead.
-                if (root.queued.length > 0 || setProc.running || infoProc.target !== root.path)
+                if (root.queued.length > 0 || (setProc.running && setProc.target === root.path) || infoProc.target !== root.path)
                     return;
                 try {
                     const data = JSON.parse(infoOut.text);
@@ -207,12 +175,15 @@ Singleton {
                 root.setControl(c.name, c.default);
     }
 
+    // Restarted per queued value, so a drag goes out once it pauses rather
+    // than as one v4l2-ctl per mouse move.
     Timer {
         id: flush
         interval: 40
         onTriggered: {
             if (root.queued.length === 0 || setProc.running)
                 return;
+            setProc.target = root.path;
             setProc.command = ["v4l2-ctl", "-d", root.path, "--set-ctrl=" + root.queued.map(q => q[0] + "=" + q[1]).join(",")];
             root.queued = [];
             setProc.running = true;
@@ -221,18 +192,24 @@ Singleton {
 
     Process {
         id: setProc
+        // Device this write went to; the popup may have switched cameras
+        // since (its own info read is already under way then).
+        property string target: ""
         stderr: StdioCollector {
             id: setErr
-            onStreamFinished: root.lastError = setErr.text.trim()
+            onStreamFinished: {
+                if (setProc.target === root.path)
+                    root.lastError = setErr.text.trim();
+            }
         }
         onExited: {
             if (root.queued.length > 0)
                 flush.restart();
-            else
+            else if (setProc.target === root.path)
                 root.refreshInfo();
         }
     }
     property string lastError: ""
 
-    Component.onCompleted: listProc.running = true
+    Component.onCompleted: lister.run()
 }

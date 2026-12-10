@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.modules.common
 
 // Recording state mirrored from scripts/hypr-screenrec, which owns the
 // actual wl-screenrec process (so the keybind and the bar share one source
@@ -16,48 +17,33 @@ Singleton {
     property real startedAt: 0 // epoch seconds
     property var recent: []
 
+    // A refresh mid-run queues one more, so the last change is never missed.
     function refresh() {
-        if (statusProc.running)
-            root.refreshPending = true;
-        else
-            statusProc.running = true;
+        statusProc.run();
     }
-    property bool refreshPending: false
 
     function run(args) {
         Quickshell.execDetached(["hypr-screenrec"].concat(args));
     }
 
-    Process {
+    CoalescedProcess {
         id: statusProc
         command: ["hypr-screenrec", "status"]
-        stdout: StdioCollector {
-            id: statusOut
-            onStreamFinished: {
-                const parts = statusOut.text.trim().split("\t");
-                root.recording = parts[0] === "recording";
-                root.file = root.recording ? parts[1] : "";
-                root.startedAt = root.recording ? Number(parts[2]) : 0;
-                recentProc.running = true;
-            }
-        }
-        onExited: {
-            if (root.refreshPending) {
-                root.refreshPending = false;
-                statusProc.running = true;
-            }
+        onFinished: text => {
+            const parts = text.trim().split("\t");
+            root.recording = parts[0] === "recording";
+            root.file = root.recording ? parts[1] : "";
+            root.startedAt = root.recording ? Number(parts[2]) : 0;
+            recentProc.run();
         }
     }
 
-    Process {
+    CoalescedProcess {
         id: recentProc
         command: ["hypr-screenrec", "recent", "5"]
-        stdout: StdioCollector {
-            id: recentOut
-            onStreamFinished: {
-                const text = recentOut.text.trim();
-                root.recent = text.length > 0 ? text.split("\n") : [];
-            }
+        onFinished: text => {
+            const lines = text.trim();
+            root.recent = lines.length > 0 ? lines.split("\n") : [];
         }
     }
 

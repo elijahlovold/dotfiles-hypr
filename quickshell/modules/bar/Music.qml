@@ -93,22 +93,12 @@ Item {
         }
     }
 
-    MouseArea {
-        anchors.fill: parent
-        // Reaches up through the gap above the pill to the screen edge
-        // (overshoot past the bar's top is simply off-surface).
-        anchors.topMargin: -Theme.barHeight
+    PillMouseArea {
+        opener: opener
+        leftFloats: false
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.BackButton | Qt.ForwardButton
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onEntered: opener.hoverEntered()
-        onExited: opener.hoverExited()
         onClicked: mouse => {
-            if (mouse.button === Qt.RightButton) {
-                opener.toggle();
-                return;
-            }
-            if (!root.player)
+            if (mouse.button === Qt.RightButton || !root.player)
                 return;
             if (mouse.button === Qt.LeftButton)
                 root.player.togglePlaying();

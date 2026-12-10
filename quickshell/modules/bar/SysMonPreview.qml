@@ -1,9 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
 import Quickshell.Io
 import qs.modules.theme
+import qs.modules.common
 import qs.modules.overlay
+import "../common/Format.js" as Format
 
 // Resource monitor opened from SysMon.qml (the GPU | CPU | Mem pill).
 // Docked it's a bento grid of tiles (CPU hero with a per-core equaliser,
@@ -43,16 +44,6 @@ PillPopup {
     function pushed(history, value) {
         // One extra point so the oldest is off the left edge, not inside it.
         return history.concat([value]).slice(-(popup.historyLength + 1));
-    }
-
-    function fmtBytes(b) {
-        const units = ["B", "K", "M", "G", "T"];
-        let i = 0;
-        while (b >= 1024 && i < units.length - 1) {
-            b /= 1024;
-            i++;
-        }
-        return (i === 0 || b >= 100 ? Math.round(b).toString() : b.toFixed(1)) + units[i];
     }
 
     function fmtBits(bytesPerSec) {
@@ -295,6 +286,9 @@ PillPopup {
 
     // Network - the default-route interface, else the busiest non-lo one.
     property string netIface: ""
+    // defaultIface() as of the last sample - for bindings (FileView text()
+    // doesn't notify).
+    property string netDefaultIface: ""
     property real netDown: 0
     property real netUp: 0
     property var netDownHistory: []
@@ -328,6 +322,7 @@ PillPopup {
             };
         }
         let iface = popup.defaultIface();
+        popup.netDefaultIface = iface;
         if (!counters[iface]) {
             iface = Object.keys(counters).filter(n => n !== "lo").sort((a, b) => counters[b].rx - counters[a].rx)[0] ?? "";
         }
@@ -585,14 +580,14 @@ PillPopup {
         if (key === "gpu")
             return popup.pct(popup.gpuBusy);
         if (key === "mem")
-            return popup.fmtBytes(popup.memUsed) + " / " + popup.fmtBytes(popup.memTotal);
+            return Format.bytes(popup.memUsed) + " / " + Format.bytes(popup.memTotal);
         if (key === "net")
             return "↓" + popup.fmtBits(popup.netDown).replace(" ", "") + "  ↑" + popup.fmtBits(popup.netUp).replace(" ", "");
         const r = popup.diskRates[key.slice(5)] ?? {
             read: 0,
             write: 0
         };
-        return "R " + popup.fmtBytes(r.read) + "/s  W " + popup.fmtBytes(r.write) + "/s";
+        return "R " + Format.bytes(r.read) + "/s  W " + Format.bytes(r.write) + "/s";
     }
 
     // Scrolling area graph, newest sample at the right edge. `values` are
@@ -804,55 +799,17 @@ PillPopup {
 
     // Usage ring: a full faint track with the used fraction swept over it
     // clockwise from 12 o'clock, and a label in the middle.
-    component Ring: Item {
+    component Ring: UsageRing {
         id: ring
-        property real fraction: 0
-        property real thickness: 5
-        property color color: Theme.accent
         property string label
 
         width: 52
         height: width
+        thickness: 5
+        trackColor: Theme.withAlpha(Theme.dimText, 0.3)
+        minFraction: 0.001
+        animated: true
 
-        Behavior on fraction {
-            NumberAnimation {
-                duration: 400
-                easing.type: Easing.OutCubic
-            }
-        }
-
-        Shape {
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-
-            ShapePath {
-                strokeColor: Theme.withAlpha(Theme.dimText, 0.3)
-                strokeWidth: ring.thickness
-                fillColor: "transparent"
-                PathAngleArc {
-                    centerX: ring.width / 2
-                    centerY: ring.height / 2
-                    radiusX: (ring.width - ring.thickness) / 2
-                    radiusY: radiusX
-                    startAngle: -90
-                    sweepAngle: 360
-                }
-            }
-            ShapePath {
-                strokeColor: ring.color
-                strokeWidth: ring.thickness
-                fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                PathAngleArc {
-                    centerX: ring.width / 2
-                    centerY: ring.height / 2
-                    radiusX: (ring.width - ring.thickness) / 2
-                    radiusY: radiusX
-                    startAngle: -90
-                    sweepAngle: 360 * Math.max(0.001, Math.min(1, ring.fraction))
-                }
-            }
-        }
         Text {
             anchors.centerIn: parent
             text: ring.label
@@ -1131,7 +1088,7 @@ PillPopup {
                     }
                     BarLine {
                         label: "VRAM"
-                        value: popup.fmtBytes(popup.gpuVramUsed) + " / " + popup.fmtBytes(popup.gpuVramTotal)
+                        value: Format.bytes(popup.gpuVramUsed) + " / " + Format.bytes(popup.gpuVramTotal)
                         fraction: popup.gpuVramTotal > 0 ? popup.gpuVramUsed / popup.gpuVramTotal : 0
                     }
                 }
@@ -1152,17 +1109,17 @@ PillPopup {
                             }
                             Info {
                                 width: implicitWidth
-                                text: popup.fmtBytes(popup.memUsed) + " / " + popup.fmtBytes(popup.memTotal)
+                                text: Format.bytes(popup.memUsed) + " / " + Format.bytes(popup.memTotal)
                             }
                             Info {
                                 width: implicitWidth
-                                text: popup.fmtBytes(popup.memCached) + " cache"
+                                text: Format.bytes(popup.memCached) + " cache"
                             }
                         }
                     }
                     BarLine {
                         label: "Swap"
-                        value: popup.swapTotal > 0 ? popup.fmtBytes(popup.swapUsed) + " / " + popup.fmtBytes(popup.swapTotal) : "none"
+                        value: popup.swapTotal > 0 ? Format.bytes(popup.swapUsed) + " / " + Format.bytes(popup.swapTotal) : "none"
                         fraction: popup.swapTotal > 0 ? popup.swapUsed / popup.swapTotal : 0
                         color: Theme.color7
                     }
@@ -1236,7 +1193,7 @@ PillPopup {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 96
                             horizontalAlignment: Text.AlignRight
-                            text: "R " + popup.fmtBytes(diskRow.rate.read) + " W " + popup.fmtBytes(diskRow.rate.write)
+                            text: "R " + Format.bytes(diskRow.rate.read) + " W " + Format.bytes(diskRow.rate.write)
                             color: diskRow.rate.read + diskRow.rate.write > 0 ? Theme.text : Theme.dimText
                         }
                         Info {
@@ -1245,7 +1202,7 @@ PillPopup {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 84
                             horizontalAlignment: Text.AlignRight
-                            text: diskRow.modelData.mounted ? popup.fmtBytes(diskRow.modelData.used) + " / " + popup.fmtBytes(diskRow.modelData.fsSize) : popup.fmtBytes(diskRow.modelData.size) + " · off"
+                            text: diskRow.modelData.mounted ? Format.bytes(diskRow.modelData.used) + " / " + Format.bytes(diskRow.modelData.fsSize) : Format.bytes(diskRow.modelData.size) + " · off"
                         }
                     }
                 }
@@ -1499,7 +1456,7 @@ PillPopup {
             }
             BarLine {
                 label: "VRAM"
-                value: popup.fmtBytes(popup.gpuVramUsed) + " / " + popup.fmtBytes(popup.gpuVramTotal)
+                value: Format.bytes(popup.gpuVramUsed) + " / " + Format.bytes(popup.gpuVramTotal)
                 fraction: popup.gpuVramTotal > 0 ? popup.gpuVramUsed / popup.gpuVramTotal : 0
             }
             Row {
@@ -1532,8 +1489,8 @@ PillPopup {
 
             Header {
                 title: "Memory"
-                detail: popup.fmtBytes(popup.memTotal) + " total"
-                value: popup.fmtBytes(popup.memUsed)
+                detail: Format.bytes(popup.memTotal) + " total"
+                value: Format.bytes(popup.memUsed)
                 big: true
             }
             Graph {
@@ -1575,15 +1532,15 @@ PillPopup {
                     model: [
                         {
                             color: Theme.accent,
-                            text: "used " + popup.fmtBytes(popup.memUsed)
+                            text: "used " + Format.bytes(popup.memUsed)
                         },
                         {
                             color: Theme.withAlpha(Theme.accent, 0.4),
-                            text: "cache " + popup.fmtBytes(popup.memCached)
+                            text: "cache " + Format.bytes(popup.memCached)
                         },
                         {
                             color: Theme.withAlpha(Theme.dimText, 0.25),
-                            text: "free " + popup.fmtBytes(Math.max(0, popup.memTotal - popup.memUsed - popup.memCached))
+                            text: "free " + Format.bytes(Math.max(0, popup.memTotal - popup.memUsed - popup.memCached))
                         }
                     ]
                     delegate: Row {
@@ -1606,7 +1563,7 @@ PillPopup {
             }
             BarLine {
                 label: "Swap"
-                value: popup.swapTotal > 0 ? popup.fmtBytes(popup.swapUsed) + " / " + popup.fmtBytes(popup.swapTotal) : "none"
+                value: popup.swapTotal > 0 ? Format.bytes(popup.swapUsed) + " / " + Format.bytes(popup.swapTotal) : "none"
                 fraction: popup.swapTotal > 0 ? popup.swapUsed / popup.swapTotal : 0
                 color: Theme.color7
             }
@@ -1622,7 +1579,7 @@ PillPopup {
 
             Header {
                 title: "Network"
-                detail: popup.netIface + (popup.netIface === popup.defaultIface() ? " · default route" : "")
+                detail: popup.netIface + (popup.netIface === popup.netDefaultIface ? " · default route" : "")
                 big: true
             }
             Graph {
@@ -1687,23 +1644,23 @@ PillPopup {
             }
             BarLine {
                 label: "Used"
-                value: diskCol.disk.mounted ? popup.fmtBytes(diskCol.disk.used) + " / " + popup.fmtBytes(diskCol.disk.fsSize) : popup.fmtBytes(diskCol.disk.size) + " · not mounted"
+                value: diskCol.disk.mounted ? Format.bytes(diskCol.disk.used) + " / " + Format.bytes(diskCol.disk.fsSize) : Format.bytes(diskCol.disk.size) + " · not mounted"
                 fraction: diskCol.disk.mounted ? diskCol.disk.used / diskCol.disk.fsSize : 0
             }
             Row {
                 spacing: 28
                 Stat {
                     label: "read"
-                    value: popup.fmtBytes(diskCol.rate.read) + "/s"
+                    value: Format.bytes(diskCol.rate.read) + "/s"
                 }
                 Stat {
                     label: "write"
-                    value: popup.fmtBytes(diskCol.rate.write) + "/s"
+                    value: Format.bytes(diskCol.rate.write) + "/s"
                     valueColor: Theme.color7
                 }
                 Stat {
                     label: "scale"
-                    value: popup.fmtBytes(popup.diskScale(diskCol.disk.name)) + "/s"
+                    value: Format.bytes(popup.diskScale(diskCol.disk.name)) + "/s"
                 }
             }
         }

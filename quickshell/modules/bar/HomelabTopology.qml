@@ -19,7 +19,7 @@ Item {
     required property var peers
     required property var self
     required property var pings
-    property color downColor: "#ff4d4d"
+    property color downColor: Theme.error
 
     signal pingRequested(string ip)
 

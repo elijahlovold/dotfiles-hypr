@@ -1,8 +1,8 @@
 import QtQuick
-import Quickshell.Io
 import qs.modules.theme
 import qs.modules.bolt
 
+// CPU readout; sampled in SysStats (shared by both bars).
 Text {
     id: root
 
@@ -10,10 +10,8 @@ Text {
     readonly property string icon: String.fromCharCode(0xf2db) // fa-microchip
 
     property bool full: true
-    property real usage: 0
-    property var previousStats: null
-    property var previousCoreStats: []
-    property list<real> coreUsages: []
+    readonly property real usage: SysStats.cpuUsage
+    readonly property list<real> coreUsages: SysStats.coreUsages
 
     text: full
         ? root.icon + "  " + root.sparkline(root.coreUsages) + " " + (root.usage * 100).toFixed(1).padStart(5, " ") + "%"
@@ -30,72 +28,8 @@ Text {
         return s;
     }
 
-    function parseCoreLines(text) {
-        const cores = [];
-        for (const line of text.split("\n")) {
-            const m = line.match(/^cpu(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/);
-            if (!m)
-                continue;
-            const stats = m.slice(2).map(Number);
-            const total = stats.reduce((a, b) => a + b, 0);
-            const idle = stats[3];
-            cores.push({
-                total,
-                idle
-            });
-        }
-        return cores;
-    }
-
     // Source of the bolt when btop opens (BoltConfig.open.apps).
     BoltAnchor {
         name: "cpu"
-    }
-
-    FileView {
-        id: statFile
-        path: "/proc/stat"
-    }
-
-    Timer {
-        interval: 2000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            statFile.reload();
-            const text = statFile.text();
-
-            const aggMatch = text.match(/^cpu\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/);
-            if (aggMatch) {
-                const stats = aggMatch.slice(1).map(Number);
-                const total = stats.reduce((a, b) => a + b, 0);
-                const idle = stats[3];
-                if (root.previousStats) {
-                    const totalDiff = total - root.previousStats.total;
-                    const idleDiff = idle - root.previousStats.idle;
-                    root.usage = totalDiff > 0 ? 1 - idleDiff / totalDiff : 0;
-                }
-                root.previousStats = {
-                    total,
-                    idle
-                };
-            }
-
-            const cores = root.parseCoreLines(text);
-            const usages = [];
-            for (let i = 0; i < cores.length; i++) {
-                const prev = root.previousCoreStats[i];
-                if (prev) {
-                    const totalDiff = cores[i].total - prev.total;
-                    const idleDiff = cores[i].idle - prev.idle;
-                    usages.push(totalDiff > 0 ? 1 - idleDiff / totalDiff : 0);
-                } else {
-                    usages.push(0);
-                }
-            }
-            root.previousCoreStats = cores;
-            root.coreUsages = usages;
-        }
     }
 }

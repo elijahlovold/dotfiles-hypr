@@ -286,7 +286,7 @@ PillPopup {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 2
                             height: parent.height + 2
-                            color: channelRow.hold >= 0.995 ? "#ff4d4d" : Theme.text
+                            color: channelRow.hold >= 0.995 ? Theme.error : Theme.text
                         }
                     }
                 }

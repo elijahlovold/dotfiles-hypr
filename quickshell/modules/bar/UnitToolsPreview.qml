@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import qs.modules.theme
 import qs.modules.overlay
+import qs.modules.common
 
 // Small pure-QML/JS converters in one tabbed popup, opened from
 // UnitTools.qml: live bidirectional unit pairs (length/weight/temp - the
@@ -108,6 +109,11 @@ PillPopup {
             popup.fields[0].forceActiveFocus();
     })
 
+    // The TextInputs inside the InputBoxes, for the logic above.
+    property alias fieldA: fieldABox.input
+    property alias fieldB: fieldBBox.input
+    property alias tsField: tsBox.input
+
     Item {
         id: card
         width: 260
@@ -124,29 +130,14 @@ PillPopup {
                 width: parent.width
                 spacing: 6
 
-                Row {
+                TabStrip {
                     spacing: 10
-                    Repeater {
-                        model: popup.categories
-                        delegate: Text {
-                            required property var modelData
-                            required property int index
-                            text: modelData.name
-                            color: popup.categoryIndex === index ? Theme.accent : Theme.dimText
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSize - 3
-                            font.bold: popup.categoryIndex === index
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    popup.categoryIndex = index;
-                                    fieldA.text = "";
-                                    fieldB.text = "";
-                                }
-                            }
-                        }
+                    tabs: popup.categories.map(c => c.name)
+                    current: popup.categoryIndex
+                    onTabClicked: index => {
+                        popup.categoryIndex = index;
+                        fieldA.text = "";
+                        fieldB.text = "";
                     }
                 }
 
@@ -155,31 +146,16 @@ PillPopup {
                     width: parent.width
                     spacing: 8
 
-                    Rectangle {
+                    InputBox {
+                        id: fieldABox
                         width: (parent.width - 40) / 2
-                        height: 26
-                        radius: 4
-                        color: Theme.hoverBg
-                        border.color: Theme.pillBorder
-                        border.width: 1
-
-                        TextInput {
-                            id: fieldA
-                            // Numbers and a decimal point only (plus a leading minus, so
-                            // sub-zero temperatures still work).
-                            validator: RegularExpressionValidator {
-                                regularExpression: /^-?\d*\.?\d*$/
-                            }
-                            Keys.onPressed: event => popup.fieldKey(event, 0)
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSize - 3
-                            selectByMouse: true
-                            onTextEdited: popup.onFieldAEdited(text)
+                        // Numbers and a decimal point only (plus a leading minus, so
+                        // sub-zero temperatures still work).
+                        validator: RegularExpressionValidator {
+                            regularExpression: /^-?\d*\.?\d*$/
                         }
+                        onKeyPressed: event => popup.fieldKey(event, 0)
+                        input.onTextEdited: popup.onFieldAEdited(fieldA.text)
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -196,31 +172,16 @@ PillPopup {
                     width: parent.width
                     spacing: 8
 
-                    Rectangle {
+                    InputBox {
+                        id: fieldBBox
                         width: (parent.width - 40) / 2
-                        height: 26
-                        radius: 4
-                        color: Theme.hoverBg
-                        border.color: Theme.pillBorder
-                        border.width: 1
-
-                        TextInput {
-                            id: fieldB
-                            // Numbers and a decimal point only (plus a leading minus, so
-                            // sub-zero temperatures still work).
-                            validator: RegularExpressionValidator {
-                                regularExpression: /^-?\d*\.?\d*$/
-                            }
-                            Keys.onPressed: event => popup.fieldKey(event, 1)
-                            anchors.fill: parent
-                            anchors.margins: 6
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSize - 3
-                            selectByMouse: true
-                            onTextEdited: popup.onFieldBEdited(text)
+                        // Numbers and a decimal point only (plus a leading minus, so
+                        // sub-zero temperatures still work).
+                        validator: RegularExpressionValidator {
+                            regularExpression: /^-?\d*\.?\d*$/
                         }
+                        onKeyPressed: event => popup.fieldKey(event, 1)
+                        input.onTextEdited: popup.onFieldBEdited(fieldB.text)
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -245,34 +206,11 @@ PillPopup {
                 width: parent.width
                 spacing: 6
 
-                Rectangle {
+                InputBox {
+                    id: tsBox
                     width: parent.width
-                    height: 26
-                    radius: 4
-                    color: Theme.hoverBg
-                    border.color: Theme.pillBorder
-                    border.width: 1
-
-                    TextInput {
-                        id: tsField
-                        anchors.fill: parent
-                        anchors.margins: 6
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: Theme.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSize - 3
-                        selectByMouse: true
-                        onTextEdited: popup.tsInput = text
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: tsField.text.length === 0
-                            text: "epoch or date…"
-                            color: Theme.dimText
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSize - 3
-                        }
-                    }
+                    placeholder: "epoch or date…"
+                    input.onTextEdited: popup.tsInput = tsField.text
                 }
 
                 Text {

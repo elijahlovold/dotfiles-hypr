@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Networking
 import qs.modules.theme
+import qs.modules.common
 import qs.modules.overlay
 
 // Wi-Fi device/network picker opened from Network.qml, entirely on
@@ -169,25 +170,6 @@ PillPopup {
         function onConnectedChanged() {
             if (popup.pending?.connected)
                 popup.pending = null;
-        }
-    }
-
-    component IconButton: Text {
-        id: iconButton
-        signal triggered
-        property bool active: false
-
-        color: iconMa.containsMouse || iconButton.active ? Theme.accent : Theme.dimText
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize - 1
-
-        MouseArea {
-            id: iconMa
-            anchors.fill: parent
-            anchors.margins: -4
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: iconButton.triggered()
         }
     }
 

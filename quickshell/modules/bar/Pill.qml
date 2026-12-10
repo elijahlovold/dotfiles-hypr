@@ -31,8 +31,8 @@ Rectangle {
     readonly property bool isPill: true
     property int openPopups: 0
     // Set by BarPopups when a popup is opened from the keyboard rather than
-    // by hovering - PillPopup then closes it itself if the cursor never
-    // comes over (there'd be no hover-out to trigger the usual close).
+    // by hovering - PillPopup then gives it the keyboard straight away
+    // (takeSummon) and clears the flag.
     property bool summoned: false
     readonly property bool expanded: root.openPopups > 0
 

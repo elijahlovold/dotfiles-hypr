@@ -18,7 +18,14 @@ PillPopup {
 
     // Ages tick while the popup is up (it's created fresh on every open).
     property double now: Date.now()
-    property int cursor: 0
+    // The keyboard cursor follows an agent, not a row: `sorted` re-sorts on
+    // every snapshot. Nothing picked (or the agent gone) = the top row.
+    property string cursorId: ""
+    readonly property int cursor: Math.max(0, popup.sorted.findIndex(a => a.id === popup.cursorId))
+    onSortedChanged: {
+        if (popup.cursorId && !popup.sorted.some(a => a.id === popup.cursorId))
+            popup.cursorId = "";
+    }
 
     function stateColor(state) {
         return state === "needs_input" ? Theme.accent : state === "working" ? Theme.text : Theme.dimText;
@@ -38,8 +45,9 @@ PillPopup {
     }
 
     function moveCursor(index) {
-        popup.cursor = Math.max(0, Math.min(popup.sorted.length - 1, index));
-        list.positionViewAtIndex(popup.cursor, ListView.Contain);
+        const i = Math.max(0, Math.min(popup.sorted.length - 1, index));
+        popup.cursorId = popup.sorted[i]?.id ?? "";
+        list.positionViewAtIndex(i, ListView.Contain);
     }
 
     function activate(agent) {
@@ -177,7 +185,7 @@ PillPopup {
                             id: age
                             anchors.right: parent.right
                             anchors.baseline: nameText.baseline
-                            text: row.modelData.since > 0 ? AgentsState.formatDuration(popup.now - row.modelData.since).replace(/ \d+s$/, "") : ""
+                            text: row.modelData.since > 0 ? AgentsState.formatDuration(popup.now - row.modelData.since, true) : ""
                             color: Theme.dimText
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSize - 3

@@ -4,11 +4,11 @@ import QtQuick
 PollingLabel {
     id: statorLabel
 
-    command: ["stator-rs", "--get-state"]
-    interval: 1000
+    output: StatorState.output
     prefix: "󱇯  "
     popupName: "stator"
     leftClickCommand: ["qs", "ipc", "call", "keytree", "toggle", "stator"]
+    onCommandRun: StatorState.refresh()
     popupComponent: Component {
         StatorPreview {
             anchorItem: statorLabel
