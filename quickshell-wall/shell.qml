@@ -155,7 +155,7 @@ ShellRoot {
 
         function onReloadFailed(errorString) {
             Quickshell.inhibitReloadPopup();
-            Quickshell.execDetached(["notify-send", "-u", "critical", "-a", "Quickshell", "Wallpaper", "Reload failed: " + errorString]);
+            Quickshell.execDetached(["notify-send", "-u", "critical", "-c", "quickshell.error", "-a", "Quickshell", "Wallpaper", "Reload failed: " + errorString]);
         }
     }
 

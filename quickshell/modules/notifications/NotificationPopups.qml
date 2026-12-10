@@ -15,6 +15,8 @@ PanelWindow {
 
     required property var popups
 
+    signal dismissAll
+
     screen: MonitorRoles.primaryScreen()
 
     WlrLayershell.layer: WlrLayer.Overlay
@@ -35,12 +37,49 @@ PanelWindow {
     implicitWidth: 340
     implicitHeight: Math.min(list.contentHeight, screen.height * 0.8)
 
+    // Scrolls (wheel) once the stack outgrows the window, so no card is
+    // ever out of reach. With two or more cards a "clear all" row heads it.
     ListView {
         id: list
         anchors.fill: parent
         spacing: 8
         model: root.popups
-        interactive: false
+        interactive: list.contentHeight > list.height
+        boundsBehavior: Flickable.StopAtBounds
+
+        header: Item {
+            width: list.width
+            height: root.popups.length > 1 ? clearAll.height + list.spacing : 0
+            visible: root.popups.length > 1
+
+            Rectangle {
+                id: clearAll
+                anchors.right: parent.right
+                implicitWidth: clearLabel.width + 16
+                implicitHeight: clearLabel.height + 8
+                radius: 6
+                color: clearArea.containsMouse ? Theme.hoverBg : Theme.pillBg
+                border.color: Theme.pillBorder
+                border.width: 1
+
+                Text {
+                    id: clearLabel
+                    anchors.centerIn: parent
+                    text: "Clear all (" + root.popups.length + ")"
+                    color: Theme.text
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSize - 2
+                }
+
+                MouseArea {
+                    id: clearArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.dismissAll()
+                }
+            }
+        }
 
         add: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150 }

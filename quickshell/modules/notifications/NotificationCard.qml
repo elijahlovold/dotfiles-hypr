@@ -54,17 +54,23 @@ ClippingRectangle {
         onTriggered: root.notification.expire()
     }
 
+    // Left-click acts (default action / copy), right-click just dismisses.
     MouseArea {
         id: hoverArea
         anchors.fill: parent
         hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.PointingHandCursor
         onEntered: expireTimer.stop()
         onExited: {
             if (root.effectiveTimeout > 0)
                 expireTimer.restart();
         }
-        onClicked: {
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton) {
+                root.notification.dismiss();
+                return;
+            }
             if (root.copyOnClick) {
                 Quickshell.execDetached(["wl-copy", root.notification.body]);
                 root.copied = true;

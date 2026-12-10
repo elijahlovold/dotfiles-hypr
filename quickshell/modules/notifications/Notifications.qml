@@ -1,4 +1,5 @@
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Notifications
 
 // Entry point: instantiate once from shell.qml. Owns the dbus
@@ -17,6 +18,22 @@ Scope {
 
     function removePopup(notification) {
         root.popups = root.popups.filter(n => n !== notification);
+    }
+
+    // Close every popup without acting on it (right-click a card's
+    // "clear all", or `qs ipc call notifications clear`). Dismissed, not
+    // expired, so nothing lands in the inbox.
+    function dismissAll() {
+        for (const n of root.popups.slice())
+            n.dismiss();
+    }
+
+    // Reload-failure notices (category "quickshell.error", summary =
+    // which shell): only the latest one per shell matters, and a carried-
+    // over one from before a reload of this shell is stale - the reload
+    // that started this generation succeeded.
+    function isShellError(n) {
+        return n.hints?.category === "quickshell.error";
     }
 
     // Only a silent timeout (Expired) counts as "missed" and earns an inbox
@@ -55,6 +72,15 @@ Scope {
         persistenceSupported: false
 
         onNotification: notification => {
+            if (root.isShellError(notification)) {
+                if (notification.lastGeneration && notification.summary === "Quickshell") {
+                    notification.dismiss();
+                    return;
+                }
+                for (const n of root.popups.slice())
+                    if (root.isShellError(n) && n.summary === notification.summary)
+                        n.dismiss();
+            }
             notification.tracked = true;
             notification.closed.connect(reason => root.handlePopupClosed(notification, reason));
             root.popups = [...root.popups, notification];
@@ -63,5 +89,14 @@ Scope {
 
     NotificationPopups {
         popups: root.popups
+        onDismissAll: root.dismissAll()
+    }
+
+    IpcHandler {
+        target: "notifications"
+
+        function clear(): void {
+            root.dismissAll();
+        }
     }
 }
