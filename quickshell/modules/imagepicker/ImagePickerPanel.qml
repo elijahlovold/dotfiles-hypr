@@ -55,7 +55,13 @@ OverlaySurface {
         onCountChanged: Qt.callLater(root.rebuildImages)
     }
 
-    property var images: []
+    // One row per wallpaper: path, thumbPath, ready. Thumbnails landing
+    // flip `ready` in place (setProperty), so only that tile updates.
+    ListModel {
+        id: imageModel
+    }
+    // path -> row in imageModel, for markReady.
+    property var rowOf: ({})
     property int currentIndex: 0
 
     // The wallpaper to open on (ImagePicker keeps it across opens); moved
@@ -79,11 +85,11 @@ OverlaySurface {
     }
 
     onCurrentIndexChanged: {
-        if (!root.rebuilding && root.images[root.currentIndex])
-            root.moved(root.images[root.currentIndex].path);
+        if (!root.rebuilding && root.currentIndex >= 0 && root.currentIndex < imageModel.count)
+            root.moved(imageModel.get(root.currentIndex).path);
         const from = root.lastIndex;
         root.lastIndex = root.currentIndex;
-        if (from < 0 || from >= root.images.length || from === root.currentIndex || !Bolts.active("picker"))
+        if (from < 0 || from >= imageModel.count || from === root.currentIndex || !Bolts.active("picker"))
             return;
         const pts = Bolts.facingPoints(root.tileRect(from), root.tileRect(root.currentIndex), BoltConfig.picker);
         if (pts)
@@ -92,10 +98,12 @@ OverlaySurface {
 
     function rebuildImages() {
         const list = [];
+        const rowOf = {};
         for (let i = 0; i < folderModel.count; i++) {
             const path = folderModel.get(i, "filePath");
             if (!path)
                 continue;
+            rowOf[path] = list.length;
             list.push({
                 path: path,
                 thumbPath: root.thumbFor(path),
@@ -104,7 +112,9 @@ OverlaySurface {
         }
         const start = Math.max(0, list.findIndex(img => img.path === root.startPath));
         root.rebuilding = true;
-        root.images = list;
+        root.rowOf = rowOf;
+        imageModel.clear();
+        imageModel.append(list);
         // -1 while resetting so the reset itself doesn't strike, then set
         // directly, as the change handler doesn't run when currentIndex
         // already had that value.
@@ -118,7 +128,9 @@ OverlaySurface {
 
     // ── Thumbnail generation (vipsthumbnail for images, ffmpeg frame-grab
     // for videos, both batched, both disk-cached) ─────────────────────────────
-    property bool generating: false
+    // A rebuild while the generator is still running (the folder changed
+    // mid-run) can't restart it; it re-runs over the new listing on exit.
+    property bool regenPending: false
 
     // First loop marks already-cached files ready immediately (fast path -
     // just filesystem stat calls, no image/video processing) so a warm
@@ -169,18 +181,23 @@ OverlaySurface {
         '    # Under a second long: nothing at 1s, take the first frame.',
         '    [ -s "$thumb" ] || ffmpeg -nostdin -y -i "$f" -an -frames:v 1 -vf "scale=${size}:-1" "$thumb" >/dev/null 2>&1',
         '    echo "FILE $f"',
-        'done',
-        'echo "GENDONE"'
+        'done'
     ].join("\n")
 
     function startThumbnailGeneration() {
-        if (root.images.length === 0)
+        if (imageModel.count === 0)
             return;
+        if (genProc.running) {
+            root.regenPending = true;
+            return;
+        }
+        const paths = [];
+        for (let i = 0; i < imageModel.count; i++)
+            paths.push(imageModel.get(i).path);
         genProc.command = ["bash", "-c", root.genScript, "imagepicker-thumbgen",
             ImagePickerConfig.cacheDir, String(ImagePickerConfig.thumbnailSize),
             ImagePickerConfig.videoExtensions.join("|"),
-            ...root.images.map(img => img.path)];
-        root.generating = true;
+            ...paths];
         genProc.running = true;
     }
 
@@ -190,42 +207,25 @@ OverlaySurface {
         return ImagePickerConfig.cacheDir + "/" + (dot > 0 ? b.slice(0, dot) : b) + ".png";
     }
 
-    // Each reassignment of `images` resets the whole GridView (every tile
-    // delegate and its Image rebuilt), so "ready" lines are collected and
-    // applied once per batch the script's output arrives in - not once per
-    // file, which was 90 resets per open with a warm cache.
-    property var pendingReady: ({})
-
     function markReady(path) {
-        root.pendingReady[path] = true;
-        Qt.callLater(root.flushReady);
-    }
-
-    function flushReady() {
-        const done = root.pendingReady;
-        root.pendingReady = {};
-        // A new model array resets the view to the top; keep it where it was.
-        const y = grid.contentY;
-        root.images = root.images.map(img => done[img.path] ? {
-            path: img.path,
-            thumbPath: img.thumbPath,
-            ready: true
-        } : img);
-        grid.contentY = y;
+        const row = root.rowOf[path];
+        if (row !== undefined)
+            imageModel.setProperty(row, "ready", true);
     }
 
     Process {
         id: genProc
         stdout: SplitParser {
             onRead: data => {
-                const line = data.trim();
-                if (line === "GENDONE") {
-                    root.generating = false;
-                    return;
-                }
-                const m = line.match(/^FILE (.+)$/);
+                const m = data.trim().match(/^FILE (.+)$/);
                 if (m)
                     root.markReady(m[1]);
+            }
+        }
+        onExited: {
+            if (root.regenPending) {
+                root.regenPending = false;
+                root.startThumbnailGeneration();
             }
         }
     }
@@ -237,7 +237,7 @@ OverlaySurface {
         return Math.floor(i / root.columns) * root.columns;
     }
     function rowEnd(i) {
-        return Math.min(root.images.length - 1, root.rowStart(i) + root.columns - 1);
+        return Math.min(imageModel.count - 1, root.rowStart(i) + root.columns - 1);
     }
     function rowMiddle(i) {
         const start = root.rowStart(i);
@@ -247,14 +247,14 @@ OverlaySurface {
 
     // ── Selection ──────────────────────────────────────────────────────────────
     function selectIndex(i) {
-        if (i < 0 || i >= root.images.length)
+        if (i < 0 || i >= imageModel.count)
             return;
         // The picked tile's center (global px) is where the wallpaper
         // transition starts from - see quickshell-wall.
         const tile = grid.itemAtIndex(i);
         const p = tile ? tile.mapToItem(null, tile.width / 2, tile.height / 2) : null;
         const origin = p ? Math.round(p.x + root.screen.x) + "," + Math.round(p.y + root.screen.y) : "";
-        Quickshell.execDetached(["qs", "-p", ImagePickerConfig.wallpaperShell, "ipc", "call", "wallpaper", "set", root.images[i].path, origin]);
+        Quickshell.execDetached(["qs", "-p", ImagePickerConfig.wallpaperShell, "ipc", "call", "wallpaper", "set", imageModel.get(i).path, origin]);
         root.dismissed();
     }
 
@@ -297,16 +297,16 @@ OverlaySurface {
             } else if (event.key === Qt.Key_Left || event.key === Qt.Key_H) {
                 root.currentIndex = Math.max(0, root.currentIndex - 1);
             } else if (event.key === Qt.Key_Right || event.key === Qt.Key_L) {
-                root.currentIndex = Math.min(root.images.length - 1, root.currentIndex + 1);
+                root.currentIndex = Math.min(imageModel.count - 1, root.currentIndex + 1);
             } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
                 root.currentIndex = Math.max(0, root.currentIndex - root.columns);
             } else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
-                root.currentIndex = Math.min(root.images.length - 1, root.currentIndex + root.columns);
+                root.currentIndex = Math.min(imageModel.count - 1, root.currentIndex + root.columns);
             } else if (event.text === "g") {
                 contentItem.pendingG = true;
                 gTimer.restart();
             } else if (event.text === "G") {
-                root.currentIndex = root.images.length - 1;
+                root.currentIndex = imageModel.count - 1;
             } else if (event.text === "$") {
                 root.currentIndex = root.rowEnd(root.currentIndex);
             } else if (event.text === "0") {
@@ -336,12 +336,13 @@ OverlaySurface {
                     cellHeight: root.cellH
                     cacheBuffer: ImagePickerConfig.tileSize * 4
                     clip: true
-                    model: root.images
+                    model: imageModel
                     currentIndex: root.currentIndex
 
                     delegate: Item {
                         id: tile
-                        required property var modelData
+                        required property string thumbPath
+                        required property bool ready
                         required property int index
                         width: grid.cellWidth
                         height: grid.cellHeight
@@ -356,7 +357,7 @@ OverlaySurface {
 
                             Image {
                                 anchors.fill: parent
-                                source: tile.modelData.ready ? Qt.resolvedUrl(tile.modelData.thumbPath) : ""
+                                source: tile.ready ? Qt.resolvedUrl(tile.thumbPath) : ""
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: true

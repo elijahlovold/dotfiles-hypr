@@ -96,6 +96,8 @@ Singleton {
             id: exportErr
         }
         onExited: code => {
+            // The caption text and font link are only for this run.
+            Quickshell.execDetached(["rm", "-f", root.captionFile, root.captionFontFile]);
             if (code === 0) {
                 root.progress = 1;
                 root.open = false;

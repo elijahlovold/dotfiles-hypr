@@ -5,11 +5,9 @@ import Quickshell
 Singleton {
     id: root
 
-    // CHANGE ME if this isn't your actual wallpaper directory - I couldn't
-    // find one on this machine to confirm against.
-    readonly property string directory: "/home/elovold/vids/wallpapers"
+    readonly property string directory: Quickshell.env("HOME") + "/vids/wallpapers"
 
-    readonly property string cacheDir: "/home/elovold/.cache/quickshell-imagepicker/thumbs"
+    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/quickshell-imagepicker/thumbs"
     readonly property int thumbnailSize: 256
     // Tile size in the grid - the thumbnail is generated at thumbnailSize
     // and cropped to fill this square, so keep them close.
@@ -24,7 +22,9 @@ Singleton {
     readonly property var imageExtensions: []
     readonly property var videoExtensions: ["mp4", "webm", "mkv", "mov", "m4v"]
 
-    // The wallpaper's Quickshell instance (../../../quickshell-wall); a pick
-    // goes to it as: qs -p <wallpaperShell> ipc call wallpaper set <path> <origin>
-    readonly property string wallpaperShell: "/home/elovold/.config/dotfiles-hypr/quickshell-wall"
+    // The wallpaper's Quickshell instance, at the path hyprland starts it
+    // from (variables.lua) - not derived from this shell's directory, which
+    // is reached through the ~/.config/quickshell symlink. A pick goes to it
+    // as: qs -p <wallpaperShell> ipc call wallpaper set <path> <origin>
+    readonly property string wallpaperShell: Quickshell.env("HOME") + "/.config/dotfiles-hypr/quickshell-wall"
 }
