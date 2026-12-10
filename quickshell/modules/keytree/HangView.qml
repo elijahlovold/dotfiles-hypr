@@ -2,6 +2,7 @@ import QtQuick
 import qs.modules.theme
 import "layouts/ring.js" as Ring
 import "layouts/hang.js" as Hang
+import "rows.js" as Rows
 
 // Layout "hang": nodes drop from above the top edge on strings from a rail,
 // catch with a bounce and swing to rest. Strings are drawn by SpokeLayer in
@@ -11,7 +12,7 @@ import "layouts/hang.js" as Hang
 KeytreeView {
     id: root
 
-    readonly property var cfg: Object.assign({ length: 190, centerDrop: 150, swing: 0.16, bounce: 0.55 }, layoutConfig.hang ?? {})
+    readonly property var cfg: layoutConfig.hang
     readonly property real nodeD: Ring.nodeDiameter(nodeScale)
     readonly property real nodeR: nodeD / 2
     readonly property real railY: 16
@@ -26,19 +27,31 @@ KeytreeView {
     center: Qt.point(width / 2, railY + 18)
 
     // Every string on screen, this level's and those still reeling off:
-    // [{ item, ax, L, order, swing, t0, rise }]. Times are on `now`, a
-    // clock that only runs while something moves.
+    // [{ sid, item, ax, L, order, swing, t0, rise }]. Times are on `now`, a
+    // clock that only runs while something moves. `sid` is unique per
+    // string; the pins and cards are keyed on it (`rows`), so a string
+    // coming or going leaves the other delegates alone.
     property var strings: []
     property real now: 0
     property bool moving: false
+    property int nextSid: 0
+
+    readonly property var stringById: {
+        const m = {};
+        for (const s of strings)
+            m[s.sid] = s;
+        return m;
+    }
+    ListModel {
+        id: rows
+    }
+    onStringsChanged: Rows.sync(rows, "sid", strings.map(s => s.sid))
 
     function nodeCenter(key) {
-        for (let i = 0; i < root.strings.length; i++) {
-            const s = root.strings[i];
-            if (s.rise < 0 && s.item.key === key) {
-                const d = cards.itemAt(i);
-                return d ? d.mapToItem(null, d.width / 2, d.height / 2) : null;
-            }
+        for (let i = 0; i < cards.count; i++) {
+            const d = cards.itemAt(i);
+            if (d && d.s && d.s.rise < 0 && d.s.item.key === key)
+                return d.mapToItem(null, d.width / 2, d.height / 2);
         }
         return null;
     }
@@ -68,7 +81,7 @@ KeytreeView {
                 s.rise = t + s.order * 25;
         if (delay >= 0) {
             const placed = Hang.strings(root.items.map(it => it.key), root.width / 2, root.railW, root.nodeD, root.cfg);
-            root.items.forEach((it, i) => next.push(Object.assign(placed[i], { item: it, t0: t + delay + placed[i].order * 45, rise: -1 })));
+            root.items.forEach((it, i) => next.push(Object.assign(placed[i], { sid: root.nextSid++, item: it, t0: t + delay + placed[i].order * 45, rise: -1 })));
         }
         root.strings = next;
         root.moving = true;
@@ -103,11 +116,16 @@ KeytreeView {
         }
     }
 
-    // Per string at `now`: where its node is, or null while off-screen.
-    readonly property var positions: strings.map(s => {
-        const st = Hang.state(s, root.now, root.nodeR, root.cfg.bounce);
-        return st ? { x: s.ax + st.x, y: root.railY + st.y } : null;
-    })
+    // By sid, at `now`: where each string's node is, or null while
+    // off-screen.
+    readonly property var positions: {
+        const out = {};
+        for (const s of strings) {
+            const st = Hang.state(s, root.now, root.nodeR, root.cfg.bounce);
+            out[s.sid] = st ? { x: s.ax + st.x, y: root.railY + st.y } : null;
+        }
+        return out;
+    }
 
     // ── Rail ──────────────────────────────────────────────────────────────
     Rectangle {
@@ -124,40 +142,36 @@ KeytreeView {
     SpokeLayer {
         width: root.width
         height: Math.min(root.height, root.railY + root.cfg.length + root.cfg.centerDrop + root.nodeD * 2.6)
-        style: root.spokes.style ?? "radial"
+        config: root.spokes
         layout: ({
             kind: "hang",
             anchored: true,
             nodes: root.strings.map((s, i) => {
-                const p = root.positions[i];
+                const p = root.positions[s.sid];
                 if (!p)
                     return null;
                 const d = Math.hypot(p.x - s.ax, p.y - root.railY);
                 return d < root.pinR * 2 ? null : {
                     i: i, x: p.x, y: p.y, ox: s.ax, oy: root.railY,
                     a: Math.atan2(p.y - root.railY, p.x - s.ax), d: d,
-                    step: 0.5, ring: 0, isLeaf: s.item.isLeaf, key: s.item.key
+                    step: 0.5, ring: 0, isLeaf: s.item.isLeaf, key: s.item.key, id: s.sid
                 };
             }).filter(n => n !== null)
         })
         reveal: 1
-        color: Theme[root.spokes.tone ?? "connector"] ?? Theme.connector
-        opacity: root.spokes.opacity ?? 0.8
-        lineWidth: root.spokes.lineWidth ?? 1.5
-        gap: root.spokes.gap ?? 4
         nodeD: root.nodeD
         hubD: root.pinR * 2
     }
 
     // ── Pins and nodes ────────────────────────────────────────────────────
     Repeater {
-        model: root.strings.length
+        model: rows
 
         Rectangle {
-            required property int index
-            readonly property var s: root.strings[index]
-            visible: root.positions[index] !== null
-            x: s.ax - width / 2
+            required property int sid
+            readonly property var s: root.stringById[sid]
+            visible: (root.positions[sid] ?? null) !== null
+            x: (s?.ax ?? 0) - width / 2
             y: root.railY - height / 2
             width: root.pinR * 1.4
             height: width
@@ -169,17 +183,18 @@ KeytreeView {
 
     Repeater {
         id: cards
-        model: root.strings.length
+        model: rows
 
         NodeCard {
-            required property int index
-            readonly property var p: root.positions[index]
+            required property int sid
+            readonly property var s: root.stringById[sid]
+            readonly property var p: root.positions[sid] ?? null
             visible: p !== null
             x: (p?.x ?? 0) - width / 2
             y: (p?.y ?? 0) - height / 2
             width: root.nodeD
             height: root.nodeD
-            item: root.strings[index].item
+            item: s?.item ?? ({ key: "", label: "", icon: "", isLeaf: true })
             fontScale: root.fontScale
             nodeScale: root.nodeScale
         }

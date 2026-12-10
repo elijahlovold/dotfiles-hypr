@@ -10,6 +10,22 @@
 //
 // cfg: KeytreeConfig.layout.tree { trunk, canopy, thickness, fork }.
 
+// Seeded LCG: successive 24-bit integers, the same sequence for the same
+// seed. Leaf jitter here and BranchView's foliage (via rng) draw from it.
+function lcg(seed) {
+    let s = seed >>> 0;
+    return () => {
+        s = (s * 1103515245 + 12345) >>> 0;
+        return s >>> 8;
+    };
+}
+
+// Uniform 0..1 from lcg.
+function rng(seed) {
+    const next = lcg(seed);
+    return () => next() / 16777216;
+}
+
 // Leaf positions around (0, 0): an arc covering all but `gapAng` around
 // angle `gapDir`, two interleaved rings when crowded, slightly irregular,
 // grown until every pair of leaves clears by a fifth of a node.
@@ -17,11 +33,9 @@ function cluster(n, R, gapDir, gapAng, nodeD, seed) {
     const two = n > 7;
     const a0 = gapDir + gapAng / 2, a1 = gapDir + 2 * Math.PI - gapAng / 2;
     const jitter = [];
-    let s = seed >>> 0;
-    for (let i = 0; i < n; i++) {
-        s = (s * 1103515245 + 12345) >>> 0;
-        jitter.push(1 + ((s >>> 8) % 1000 / 1000 - 0.5) * 0.12);
-    }
+    const next = lcg(seed);
+    for (let i = 0; i < n; i++)
+        jitter.push(1 + (next() % 1000 / 1000 - 0.5) * 0.12);
     const place = r => {
         const out = [];
         for (let i = 0; i < n; i++) {

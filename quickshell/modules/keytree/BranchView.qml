@@ -2,6 +2,7 @@ import QtQuick
 import qs.modules.theme
 import "layouts/ring.js" as Ring
 import "layouts/tree.js" as Tree
+import "spokes/common.js" as C
 
 // Layout "tree" (not named TreeView: that's a built-in QtQuick type, and
 // it wins over a local file of the same name): a tree growing from the bottom edge - trunk, recursive
@@ -14,7 +15,7 @@ import "layouts/tree.js" as Tree
 KeytreeView {
     id: root
 
-    readonly property var cfg: Object.assign({ trunk: 210, canopy: 420, thickness: 3.5, fork: 0.42, foliage: true }, layoutConfig.tree ?? {})
+    readonly property var cfg: layoutConfig.tree
     readonly property real nodeD: Ring.nodeDiameter(nodeScale)
     readonly property real nodeR: nodeD / 2
     readonly property real groundY: height - 8
@@ -287,20 +288,11 @@ KeytreeView {
                     onGrownChanged: requestPaint()
                     onPrunedChanged: requestPaint()
 
-                    function rng(seed) {
-                        let s = seed >>> 0;
-                        return () => {
-                            s = (s * 1103515245 + 12345) >>> 0;
-                            return (s >>> 8) / 16777216;
-                        };
-                    }
-
                     // Quadratic Bézier point and tapered width at u.
                     function at(sg, u) {
-                        const v = 1 - u;
-                        return [v * v * sg.A[0] + 2 * v * u * sg.C[0] + u * u * sg.B[0],
-                                v * v * sg.A[1] + 2 * v * u * sg.C[1] + u * u * sg.B[1],
-                                sg.w0 + (sg.w1 - sg.w0) * u];
+                        const p = C.quadAt(sg.A, sg.C, sg.B, u);
+                        p.push(sg.w0 + (sg.w1 - sg.w0) * u);
+                        return p;
                     }
 
                     onPaint: {
@@ -335,22 +327,8 @@ KeytreeView {
                             const pts = [];
                             for (let i = 0; i <= n; i++)
                                 pts.push(at(sg, Math.min(p, i / N)));
-                            const left = [], right = [];
-                            for (let i = 0; i < pts.length; i++) {
-                                const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-                                let nx = -(b[1] - a[1]), ny = b[0] - a[0];
-                                const m = Math.hypot(nx, ny) || 1;
-                                nx /= m;
-                                ny /= m;
-                                const w = pts[i][2] / 2;
-                                left.push([pts[i][0] + nx * w, pts[i][1] + ny * w]);
-                                right.push([pts[i][0] - nx * w, pts[i][1] - ny * w]);
-                            }
-                            const outline = left.concat(right.reverse());
-                            ctx.beginPath();
-                            ctx.moveTo(outline[0][0], outline[0][1]);
-                            for (let i = 1; i < outline.length; i++)
-                                ctx.lineTo(outline[i][0], outline[i][1]);
+                            const [left, right] = C.sides(pts, pts.length, i => pts[i][2] / 2);
+                            C.path(ctx, left.concat(right.reverse()));
                             ctx.closePath();
                             ctx.fillStyle = root.bark;
                             ctx.fill();
@@ -376,7 +354,7 @@ KeytreeView {
 
                             // Sprigs of foliage on the finer branches.
                             if (root.cfg.foliage && sg.depth >= 2) {
-                                const r = rng(sg.seed);
+                                const r = Tree.rng(sg.seed);
                                 ctx.fillStyle = root.barkEdge;
                                 for (let j = 0; j < 3; j++) {
                                     const u = 0.25 + r() * 0.6, ang = r() * Math.PI * 2, s = 7 + r() * 6;

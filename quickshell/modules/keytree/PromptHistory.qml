@@ -22,6 +22,9 @@ Singleton {
     readonly property real halfLifeDays: 14
 
     property var lists: ({})
+    // Writes wait for this. It stays false when the file exists but can't
+    // be read or parsed, so a write never replaces history it couldn't
+    // load - entries made then last only until the shell restarts.
     property bool loaded: false
 
     function score(e, now) {
@@ -58,10 +61,11 @@ Singleton {
             return;
         const now = Date.now();
         const list = (root.lists[key] ?? []).slice();
-        const hit = list.find(e => e.t === t);
-        if (hit) {
-            hit.n += 1;
-            hit.at = now;
+        // A new entry object rather than an edit of the old one, which the
+        // current `lists` still holds.
+        const i = list.findIndex(e => e.t === t);
+        if (i >= 0) {
+            list[i] = { t: t, n: list[i].n + 1, at: now };
         } else {
             list.push({ t: t, n: 1, at: now });
         }
@@ -99,13 +103,29 @@ Singleton {
         path: Quickshell.statePath("keytree-history.json")
         printErrors: false
         onLoaded: {
+            const text = store.text();
+            // Empty: nothing to lose (e.g. a write cut short).
+            if (text.trim().length === 0) {
+                root.loaded = true;
+                return;
+            }
             try {
-                const saved = JSON.parse(store.text());
-                if (saved && typeof saved === "object")
+                const saved = JSON.parse(text);
+                if (saved && typeof saved === "object" && !Array.isArray(saved)) {
                     root.lists = saved;
+                    root.loaded = true;
+                    return;
+                }
             } catch (e) {}
-            root.loaded = true;
+            console.warn("keytree: can't parse " + store.path + "; not saving prompt history over it");
         }
-        onLoadFailed: root.loaded = true
+        // No file yet is the normal first run; any other error leaves the
+        // file alone.
+        onLoadFailed: error => {
+            if (error === FileViewError.FileNotFound)
+                root.loaded = true;
+            else
+                console.warn("keytree: can't read " + store.path + " (" + FileViewError.toString(error) + "); prompt history won't be saved");
+        }
     }
 }

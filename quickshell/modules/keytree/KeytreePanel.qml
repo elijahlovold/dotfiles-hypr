@@ -11,6 +11,7 @@ import qs.modules.imagepicker
 import qs.modules.keybinds
 import qs.modules.reticle
 import qs.modules.screens
+import "layouts/defaults.js" as Defaults
 
 // QML/quickshell port of keytree's C++ KeyTreeModel + Main.qml. A modal
 // OverlaySurface covering the focused screen (modules/overlay): while it's
@@ -113,14 +114,18 @@ OverlaySurface {
     // command as KEYTREE_QUERY / KEYTREE_QUERY_URL.
     function launch(cmd, query) {
         root.launched = true;
-        // cmd rides in as $1 so its quoting can't break the wrapper. A
-        // missing binary (127) or any non-zero exit raises a notification.
-        Quickshell.execDetached(["sh", "-c", root.launchScript, "keytree", cmd, query ?? "", encodeURIComponent(query ?? "")]);
+        Quickshell.execDetached(root.launchArgs(cmd, query));
     }
 
-    // Shared with Keytree.qml's after_close path. $2/$3 are the prompt
-    // text raw and percent-encoded, empty for an ordinary node.
-    readonly property string launchScript: 'export KEYTREE_QUERY="$2" KEYTREE_QUERY_URL="$3"; sh -c "$1" || notify-send -a Keytree -u critical -t 5000 "Command failed" "exit $?: $1"'
+    // The process that runs a node's cmd; also used by Keytree.qml's
+    // after_close path. cmd rides in as $1 so its quoting can't break the
+    // wrapper; $2/$3 are the prompt text raw and percent-encoded, empty
+    // for an ordinary node. A missing binary (127) or any non-zero exit
+    // raises a notification.
+    function launchArgs(cmd, query) {
+        const script = 'export KEYTREE_QUERY="$2" KEYTREE_QUERY_URL="$3"; sh -c "$1" || notify-send -a Keytree -u critical -t 5000 "Command failed" "exit $?: $1"';
+        return ["sh", "-c", script, "keytree", cmd, query ?? "", encodeURIComponent(query ?? "")];
+    }
 
     // Click-catcher for the rest of the screen: a press anywhere off the
     // menu closes it (what clicking outside did before). The view decides
@@ -141,27 +146,14 @@ OverlaySurface {
         }
     }
 
-    // // (Stale: from when keytree was its own layer surface - it now shares
-    // // the overlay host's window, so this would blur through its window.)
-    // // Real compositor-side blur behind the disc, matched by the
-    // // `hl.layer_rule` for namespace "quickshell:keytree" in
-    // // ~/hypr/hyprland/rules.lua (blur + ignore_alpha - without ignore_alpha
-    // // Hyprland renders the mostly-transparent tint circle below as a solid
-    // // fallback square instead of actually blurring through it). Ellipse
-    // // shape sourced straight from contentItem so the blurred region always
-    // // matches the visible disc exactly, hollowing out whatever windows are
-    // // behind it rather than just tinting them.
-    // BackgroundEffect.blurRegion: Region {
-    //     shape: RegionShape.Ellipse
-    //     item: contentItem
-    // }
-
     // No manual DPI scaling here - unlike the original X11 app, Hyprland's
     // per-monitor `scale` (see hypr/hyprland/monitors.lua) already scales
     // this surface's logical pixels automatically. fontScale/nodeScale here
     // are purely the config-driven knobs (KeytreeConfig.layout.*).
-    readonly property real fontScale: KeytreeConfig.layout.fontScale
-    readonly property real nodeScale: KeytreeConfig.layout.nodeScale
+    readonly property real fontScale: root.layoutConfig.fontScale
+    readonly property real nodeScale: root.layoutConfig.nodeScale
+    // KeytreeConfig.layout over the built-in defaults (layouts/defaults.js).
+    readonly property var layoutConfig: Defaults.merge(KeytreeConfig.layout)
 
     // ── Tree navigation (mirrors KeyTreeModel) ────────────────────────────────
     readonly property var virtualRoot: ({
@@ -191,11 +183,7 @@ OverlaySurface {
                 key: key,
                 label: node.label ?? "",
                 icon: (node.icon ?? "").slice(0, 5),
-                isLeaf: !node.children,
-                cmd: node.cmd ?? "",
-                shiftCmd: node.shift_cmd ?? "",
-                popup: node.popup ?? "",
-                action: node.action ?? ""
+                isLeaf: !node.children
             });
         }
         return list;
@@ -319,7 +307,7 @@ OverlaySurface {
     }
 
     // ── View ──────────────────────────────────────────────────────────────────
-    // KeytreeConfig.layout.type picks how levels are shown; every view is a
+    // layoutConfig.type picks how levels are shown; every view is a
     // KeytreeView (see KeytreeView.qml for the contract). Unknown types fall
     // back to the ring.
     readonly property var views: ({
@@ -601,9 +589,7 @@ OverlaySurface {
         height: root.fullscreenView ? root.height : root.winSize
         focus: true
 
-        // Circular tint behind the content, lined up with BackgroundEffect
-        // .blurRegion above so blur + tint read as one frosted-glass disc.
-        // Derived from Theme.groupBg's own RGB (own alpha discarded, tint
+        // Circular tint behind the content. Derived from Theme.groupBg's own RGB (own alpha discarded, tint
         // alpha set here instead) rather than a dedicated Theme property -
         // groupBg is a plain QML binding computed from the wallust palette,
         // so it follows palette changes without a palette entry of its own.
@@ -613,8 +599,8 @@ OverlaySurface {
         // linear-only - no built-in radial gradient primitive. Sized larger
         // than contentItem (parent here) so the fade bleeds out past the
         // outermost node bubbles instead of stopping flush at their edge;
-        // this is purely a visual halo - backdrop's click-outside test and blurRegion
-        // above stay tied to contentItem's own tighter bounds.
+        // this is purely a visual halo - backdrop's click-outside test stays
+        // tied to the view's own tighter bounds.
         Canvas {
             id: haloCanvas
             // Only views that sit in a centered disc want it.
@@ -766,12 +752,12 @@ OverlaySurface {
             id: viewLoader
             anchors.fill: parent
             visible: !root.textMode
-            sourceComponent: root.views[KeytreeConfig.layout.type] ?? ringView
+            sourceComponent: root.views[root.layoutConfig.type] ?? ringView
             onLoaded: {
                 // Sizes and config first, then the level: views lay out
                 // as soon as `items` arrives.
                 const bind = {
-                    layoutConfig: () => KeytreeConfig.layout,
+                    layoutConfig: () => root.layoutConfig,
                     spokes: () => KeytreeConfig.spokes,
                     fontScale: () => root.fontScale,
                     nodeScale: () => root.nodeScale,

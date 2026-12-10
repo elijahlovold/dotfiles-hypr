@@ -92,13 +92,9 @@ KeytreeView {
 
     SpokeLayer {
         anchors.fill: parent
-        style:     root.spokes.style ?? "radial"
+        config:    root.spokes
         layout:    root.layout
         reveal:    root.revealProgress
-        color:     Theme[root.spokes.tone ?? "connector"] ?? Theme.connector
-        opacity:   root.spokes.opacity ?? 0.8
-        lineWidth: root.spokes.lineWidth ?? 1.5
-        gap:       root.spokes.gap ?? 4
         nodeD:     root.nodeD
         hubD:      root.hubD
     }
@@ -149,26 +145,19 @@ KeytreeView {
 
     // ── Node cards ────────────────────────────────────────────────────────────
 
-    // Window-local center of the node for `key`, or null - where a launch
-    // bolt leaves from (see KeytreePanel.pressKey).
-    function nodeCenter(key) {
-        const i = root.items.findIndex(it => it.key === key);
-        const node = i >= 0 ? nodeRepeater.itemAt(i) : null;
-        return node ? node.mapToItem(null, node.width / 2, node.height / 2) : null;
-    }
-
     // Final (post-animation) center of node `index` in this view's
     // coordinates, or null - where bolts aim, whatever the node is doing
     // mid-entrance.
     function nodeFinalCenter(index) {
-        const node = nodeRepeater.itemAt(index);
+        const node = nodeCards.itemAt(index);
         return node ? Qt.point(node.px, node.py) : null;
     }
 
     center: Qt.point(root.cx, root.cy)
+    nodeRepeater: nodeCards
 
     Repeater {
-        id: nodeRepeater
+        id: nodeCards
         model: root.items
 
         delegate: Item {

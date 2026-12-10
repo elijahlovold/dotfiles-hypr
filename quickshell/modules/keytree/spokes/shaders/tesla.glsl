@@ -5,6 +5,7 @@
 // strike rate in Tesla.qml), so every spoke re-strikes together. The
 // neighbouring spokes are checked too, since an arc can swing toward them.
 
+// Same rate as Tesla.qml's `fps`, which quantizes `time` - change both.
 const float STRIKES = 14.0;
 const int OCTAVES = 5;
 

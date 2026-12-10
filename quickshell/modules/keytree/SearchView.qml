@@ -76,8 +76,11 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         color: root.cKeyText
 
+                        // Only while shown; restarts from fully visible.
                         SequentialAnimation on opacity {
+                            running: root.visible
                             loops: Animation.Infinite
+                            PropertyAction { value: 1 }
                             NumberAnimation { to: 0; duration: 500 }
                             NumberAnimation { to: 1; duration: 100 }
                         }

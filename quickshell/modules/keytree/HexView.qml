@@ -10,15 +10,16 @@ import "layouts/hex.js" as Hex
 KeytreeView {
     id: root
 
-    readonly property var cfg: Object.assign({ tileSize: 62, gap: 9, ringDelay: 120 }, layoutConfig.hex ?? {})
+    readonly property var cfg: layoutConfig.hex
     readonly property real tileR: cfg.tileSize
     readonly property real cx: width / 2
     readonly property real cy: height / 2
     readonly property var slots: Hex.slots(items.length, tileR, cfg.gap)
     readonly property int rings: slots.length > 0 ? slots[slots.length - 1].k : 1
+    readonly property real extent: Hex.extent(slots, tileR)
 
     halo: true
-    preferredSize: Math.ceil(2 * Hex.extent(items.length, tileR, cfg.gap) + 80)
+    preferredSize: Math.ceil(2 * extent + 80)
 
     readonly property int growMs: 300
     readonly property int slideMs: 320
@@ -29,16 +30,11 @@ KeytreeView {
     centerAnimDuration: 160
     closeWaitMs: closing ? rings * 60 + foldMs + centerAnimDuration : totalAnimMs
     center: Qt.point(cx, cy)
+    nodeRepeater: tiles
 
     function slotOf(key) {
         const i = root.items.findIndex(it => it.key === key);
         return i >= 0 ? root.slots[i] : null;
-    }
-
-    function nodeCenter(key) {
-        const i = root.items.findIndex(it => it.key === key);
-        const t = i >= 0 ? tiles.itemAt(i) : null;
-        return t ? t.mapToItem(null, t.width / 2, t.height / 2) : null;
     }
 
     function nodeFinalCenter(index) {
@@ -47,7 +43,7 @@ KeytreeView {
     }
 
     function menuContains(x, y) {
-        return Math.hypot(x - root.cx, y - root.cy) <= Hex.extent(root.items.length, root.tileR, root.cfg.gap) + 20;
+        return Math.hypot(x - root.cx, y - root.cy) <= root.extent + 20;
     }
 
     // ── Level changes ─────────────────────────────────────────────────────

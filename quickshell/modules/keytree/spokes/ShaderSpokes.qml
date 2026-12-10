@@ -1,5 +1,6 @@
 import QtQuick
 import qs.modules.keytree.spokes
+import "../rows.js" as Rows
 
 // An animated spoke style drawn by a fragment shader (shaders/, compiled
 // with shaders/build.sh). The CPU side is only uniforms: the ring layouts
@@ -21,11 +22,31 @@ SpokeStyle {
     property url shader
     property int fps: 60
 
-    // Per ring: node count, radius and the angle of its first node.
-    function ring(k) {
-        const nodes = (root.layout.nodes ?? []).filter(n => n.ring === k);
-        return nodes.length === 0 ? Qt.vector4d(0, 0, 0, 0) : Qt.vector4d(nodes.length, nodes[0].d, nodes[0].a, 0);
+    // Per ring: node count, radius and the angle of its first node, in one
+    // pass over the nodes. Unused when anchored.
+    readonly property var rings: {
+        const count = [0, 0], first = [null, null];
+        if (!root.anchored) {
+            for (const n of root.layout.nodes ?? []) {
+                if ((n.ring === 0 || n.ring === 1) && count[n.ring]++ === 0)
+                    first[n.ring] = n;
+            }
+        }
+        return [0, 1].map(k => first[k] ? Qt.vector4d(count[k], first[k].d, first[k].a, 0) : Qt.vector4d(0, 0, 0, 0));
     }
+
+    // Anchored: the nodes by id (`id`, else index), and one row per id so
+    // a node coming or going doesn't rebuild every other node's effect.
+    readonly property var nodeById: {
+        const m = {};
+        if (root.anchored && root.shown)
+            (root.layout.nodes ?? []).forEach((n, i) => m[n.id ?? i] = n);
+        return m;
+    }
+    ListModel {
+        id: anchoredRows
+    }
+    onNodeByIdChanged: Rows.sync(anchoredRows, "nid", root.anchored && root.shown ? (root.layout.nodes ?? []).map((n, i) => n.id ?? i) : [])
 
     property real time: 0
 
@@ -50,19 +71,19 @@ SpokeStyle {
         property real time: root.time
         property real reveal: Math.min(1, root.reveal)
         property real lineWidth: root.lineWidth
-        property vector4d ring0: root.ring(0)
-        property vector4d ring1: root.ring(1)
+        property vector4d ring0: root.rings[0]
+        property vector4d ring1: root.rings[1]
         property vector4d radii: Qt.vector4d(root.hubR, root.nodeR, root.cutGap, 0)
     }
 
     // Anchored: one effect per node, sized to the box around its spoke
     // (plus room for the style's sideways swing and the node itself).
     Repeater {
-        model: root.anchored && root.shown ? (root.layout.nodes ?? []).length : 0
+        model: anchoredRows
 
         ShaderEffect {
-            required property int index
-            readonly property var n: root.layout.nodes[index] ?? ({ x: 0, y: 0, ox: 0, oy: 0, a: 0, d: 0 })
+            required property int nid
+            readonly property var n: root.nodeById[nid] ?? ({ x: 0, y: 0, ox: 0, oy: 0, a: 0, d: 0 })
             readonly property real margin: root.nodeR * 1.2
 
             x: Math.min(n.ox, n.x) - margin

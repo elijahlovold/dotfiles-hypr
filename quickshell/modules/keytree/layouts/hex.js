@@ -53,10 +53,11 @@ function slots(n, R, gap) {
     return out;
 }
 
-// Distance from the hub center to the farthest tile edge.
-function extent(n, R, gap) {
+// Distance from the hub center to the farthest tile edge, for slots() of
+// tiles with circumradius R.
+function extent(slots, R) {
     let e = R;
-    for (const s of slots(n, R, gap))
+    for (const s of slots)
         e = Math.max(e, Math.hypot(s.x, s.y) + R);
     return e;
 }

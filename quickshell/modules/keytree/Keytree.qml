@@ -70,14 +70,12 @@ Scope {
                 if (panelLoader.item !== panel)
                     return;
                 const cmd = panel.afterCloseCmd;
-                const query = panel.afterCloseQuery;
-                const script = panel.launchScript;
+                const args = cmd ? panel.launchArgs(cmd, panel.afterCloseQuery) : null;
                 root.close();
                 // After the Loader has dropped the panel, so its surface is
-                // gone before the command looks at the screen. Same wrapper
-                // as KeytreePanel.launch().
-                if (cmd)
-                    Qt.callLater(() => Quickshell.execDetached(["sh", "-c", script, "keytree", cmd, query, encodeURIComponent(query)]));
+                // gone before the command looks at the screen.
+                if (args)
+                    Qt.callLater(() => Quickshell.execDetached(args));
             }
         }
     }

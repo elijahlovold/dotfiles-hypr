@@ -1,4 +1,5 @@
 import QtQuick
+import qs.modules.theme
 // Not used by name here: it makes quickshell index spokes/, which the
 // styles need to find their base types when loaded by URL.
 import qs.modules.keytree.spokes
@@ -11,14 +12,18 @@ import qs.modules.keytree.spokes
 Item {
     id: root
 
-    property string style: "radial"
+    // KeytreeConfig.spokes: style, tone, opacity, lineWidth, gap, each
+    // with its default here.
+    property var config: ({})
+    property string style: config.style ?? "radial"
     // Node geometry - see spokes/SpokeStyle.qml `layout`.
     property var layout: ({ kind: "ring", nodes: [] })
     property real reveal: 0
-    property color color: "white"
-    property real lineWidth: 1
+    property color color: Theme[config.tone ?? "connector"] ?? Theme.connector
+    property real lineWidth: config.lineWidth ?? 1.5
     // Clearance kept between a spoke and the outline it ends on.
-    property real gap: 4
+    property real gap: config.gap ?? 4
+    opacity: config.opacity ?? 0.8
 
     // Diameters of the circles the strokes are cut back to.
     property real nodeD: 0

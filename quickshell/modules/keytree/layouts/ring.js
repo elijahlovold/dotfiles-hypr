@@ -12,7 +12,8 @@
 //   step   angular pitch to this node's neighbours on its ring
 //   ring   0 = innermost; spoke styles use it to find neighbours
 //
-// `cfg` is KeytreeConfig.layout. Same ring math as the original keytree
+// `cfg` is the view's layoutConfig (KeytreeConfig.layout over
+// layouts/defaults.js). Same ring math as the original keytree
 // port.
 
 // Node (and hub card) diameter in px.

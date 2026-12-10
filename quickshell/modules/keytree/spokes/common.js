@@ -41,12 +41,15 @@ function sample(N, f) {
     return out;
 }
 
+// Quadratic Bézier point at u.
+function quadAt(p0, c, p1, u) {
+    const v = 1 - u;
+    return [v * v * p0[0] + 2 * v * u * c[0] + u * u * p1[0],
+            v * v * p0[1] + 2 * v * u * c[1] + u * u * p1[1]];
+}
+
 function quad(p0, c, p1, N) {
-    return sample(N || 24, u => {
-        const v = 1 - u;
-        return [v * v * p0[0] + 2 * v * u * c[0] + u * u * p1[0],
-                v * v * p0[1] + 2 * v * u * c[1] + u * u * p1[1]];
-    });
+    return sample(N || 24, u => quadAt(p0, c, p1, u));
 }
 
 // Seeded PRNG (mulberry32), so jittered styles stay stable between paints
@@ -117,6 +120,18 @@ function ribbon(ctx, S, pts, f, w0, w1, alpha) {
     const n = Math.round(pts.length * clamp(f));
     if (n < 2)
         return;
+    const [left, right] = sides(pts, n, i => lerp(w0, w1, i / (pts.length - 1)) / 2);
+    path(ctx, left.concat(right.reverse()));
+    ctx.closePath();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = S.color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+}
+
+// Left and right edges of a band along the first n points of pts, offset
+// halfWidth(i) to either side of point i along the local normal.
+function sides(pts, n, halfWidth) {
     const left = [], right = [];
     for (let i = 0; i < n; i++) {
         const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
@@ -124,14 +139,9 @@ function ribbon(ctx, S, pts, f, w0, w1, alpha) {
         const m = Math.hypot(nx, ny) || 1;
         nx /= m;
         ny /= m;
-        const w = lerp(w0, w1, i / (pts.length - 1)) / 2;
+        const w = halfWidth(i);
         left.push([pts[i][0] + nx * w, pts[i][1] + ny * w]);
         right.push([pts[i][0] - nx * w, pts[i][1] - ny * w]);
     }
-    path(ctx, left.concat(right.reverse()));
-    ctx.closePath();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = S.color;
-    ctx.fill();
-    ctx.globalAlpha = 1;
+    return [left, right];
 }
