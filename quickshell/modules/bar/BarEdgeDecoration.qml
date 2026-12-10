@@ -8,7 +8,7 @@ import qs.modules.theme
 // declared before Workspaces/RightCluster there so it always paints behind
 // them. Minimal renders nothing, matching every other "no skin = untouched
 // baseline" fallback in this shell. Each skin below deliberately echoes the
-// same per-theme vocabulary Pill.qml/PopupFrame.qml use (Cyber = solid
+// same per-theme vocabulary Pill.qml uses (Cyber = solid
 // rule + filled rivet squares, Halo = accent rule + HudCornerBrackets,
 // Medieval/HollowKnight = dashed Canvas lines) rather than inventing new
 // unrelated line art, so cycling themes reads as one coherent identity
@@ -72,8 +72,8 @@ Item {
     }
 
     // ── Glass ─────────────────────────────────────────────────────────────
-    // A soft, wide, very-low-alpha band - the same halo language Pill.qml/
-    // PopupFrame.qml use for Glass, here spanning the whole bar edge
+    // A soft, wide, very-low-alpha band - the same halo language Pill.qml
+    // uses for Glass, here spanning the whole bar edge
     // instead of ringing a single card.
     Component {
         id: glassSkin
@@ -86,7 +86,7 @@ Item {
 
     // ── Medieval ──────────────────────────────────────────────────────────
     // A stitched rope line, drawn as a dashed Canvas curve along the edge -
-    // same dash vocabulary as PopupFrame.qml's Medieval/HollowKnight
+    // same dash vocabulary as Pill.qml's Medieval/HollowKnight
     // stitching.
     Component {
         id: medievalSkin
@@ -113,8 +113,7 @@ Item {
 
     // ── Halo ──────────────────────────────────────────────────────────────
     // A crisp accent baseline with HudCornerBrackets-style short marks at
-    // each end of the bar, echoing the HUD frame used on Pill.qml/
-    // PopupFrame.qml.
+    // each end of the bar, echoing the HUD frame used on Pill.qml.
     Component {
         id: haloSkin
 
@@ -149,7 +148,7 @@ Item {
     // A slow, organic dashed thread line instead of a straight rule - the
     // hand-inked opposite of Halo's crisp baseline above, using the same
     // ThemeGeometry.wavyPath as any other widget that wants this motif and
-    // the same dash vocabulary as the Medieval/PopupFrame stitching.
+    // the same dash vocabulary as the Medieval stitching.
     Component {
         id: hollowKnightSkin
 

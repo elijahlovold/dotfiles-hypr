@@ -32,8 +32,8 @@ FocusScope {
     property QtObject host: null // OverlayHost window
     readonly property ShellScreen screen: surface.host?.screen ?? null
 
-    // Movable with Super+drag (OverlayHost routes the cursor samples):
-    // once moved it keeps its place instead of being laid out again.
+    // Movable by dragging (the derived surface calls dragStart/dragMove,
+    // e.g. PillPopup's background MouseArea): once moved it keeps its place instead of being laid out again.
     property bool draggable: false
     property bool moved: false
     property point dragOffset

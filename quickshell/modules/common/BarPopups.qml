@@ -97,8 +97,8 @@ Singleton {
     function land() {
         const widget = root.pending?.widget ?? null;
         const floating = root.pendingFloating;
-        // `summoned` lets PillPopup close it again on its own if the
-        // cursor never comes over (no hover -> no hover-out to close it).
+        // `summoned` makes the docked PillPopup take the keyboard as soon
+        // as it opens (a hover-open doesn't).
         // Floating popups take the keyboard themselves and never hover-close.
         if (!floating && root.pendingPill?.isPill)
             root.pendingPill.summoned = true;

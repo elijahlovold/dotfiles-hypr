@@ -7,7 +7,7 @@ import qs.modules.theme
 // (the HollowKnight blade silhouette genuinely needs a tapered Canvas
 // shape, not just a token swap), isolated behind its own component
 // boundary the same way HudCornerBrackets.qml was pulled out of
-// PopupFrame.qml/Pill.qml, rather than living inline in a file that
+// Pill.qml, rather than living inline in a file that
 // documents itself as not doing this.
 Item {
     id: root

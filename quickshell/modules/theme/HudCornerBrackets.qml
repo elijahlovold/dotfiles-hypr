@@ -1,11 +1,10 @@
 import QtQuick
 
 // Open L-shaped line brackets at each corner - Halo's "targeting reticle"
-// frame motif, shared between PopupFrame.qml and Pill.qml (was two
-// independently-drifting copies of the same 8 Rectangles before this was
-// extracted). Deliberately just the four corner marks - callers add their
-// own base fill/border and top accent rule around this, since those vary
-// (PopupFrame draws a full accent-rule top edge; Pill's is thinner).
+// frame motif, used by Pill.qml (extracted from two independently-drifting
+// copies of the same 8 Rectangles). Deliberately just the four corner
+// marks - callers add their own base fill/border and top accent rule
+// around this.
 Item {
     id: root
 

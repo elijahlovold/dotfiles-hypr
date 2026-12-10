@@ -4,10 +4,10 @@ import QtQuick
 // Shared Canvas path builders for structural-theme skins. Pure geometry
 // only - never touches fillStyle/strokeStyle/lineDash/color, since which
 // colors/dashes a given skin uses is the one part that legitimately
-// differs per call site (see PopupFrame.qml/Pill.qml's hollowKnightSkin,
+// differs per call site (see Pill.qml's hollowKnightSkin,
 // BarEdgeDecoration.qml's hollowKnightSkin). Extracted after the first two
-// independent copies of facetedPath started drifting - see PopupFrame.qml/
-// Pill.qml's git history - rather than pre-built, per CLAUDE.md's general
+// independent copies of facetedPath started drifting - see Pill.qml's git
+// history - rather than pre-built, per CLAUDE.md's general
 // bias against speculative abstraction.
 QtObject {
     // Corner-cut ("chitin plate") outline - HollowKnight's signature shape.

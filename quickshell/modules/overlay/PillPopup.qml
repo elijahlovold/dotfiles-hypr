@@ -30,7 +30,7 @@ import qs.modules.theme
 //       cardHeight: card.height
 //       Item { id: card; width: 300; height: layout.implicitHeight + 32; ... }
 //   }
-// Owning widgets open it through a PopupOpener (bar/PopupOpener.qml).
+// Owning widgets open it through a PopupOpener (common/PopupOpener.qml).
 //
 // Docked or floating: the same popup can instead open as a window centred on
 // the screen, detached from the bar (`popup.floating`, set by

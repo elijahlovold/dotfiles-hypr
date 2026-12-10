@@ -5,3 +5,5 @@ quickshell/ilyamiro-quickshell/
 quickshell/zesis/
 
 **/__pycache__/
+
+*.log
