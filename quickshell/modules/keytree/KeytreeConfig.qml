@@ -182,7 +182,7 @@ Singleton {
           label: "Work/",
           icon: "󰸖  ",
           children: {
-            "b": { icon: "  ", label: "Bitbucket", cmd: "google-chrome https://bitbucket.org/cadenceneuro/workspace/overview/", shift_cmd: "google-chrome https://bitbucket.org/cadenceneuro/{{query}}" },
+            "b": { icon: "  ", label: "Bitbucket", cmd: "google-chrome https://bitbucket.org/cadenceneuro/workspace/overview/", shift_cmd: "google-chrome https://bitbucket.org/cadenceneuro/{{query}}/branches" },
             "c": { icon: "  ", label: "Calendar",  cmd: "google-chrome https://calendar.google.com/calendar/u/0/r" },
             "d": { icon: "  ", label: "Drive",     cmd: "google-chrome https://drive.google.com/drive/home", shift_cmd: "google-chrome \"https://drive.google.com/drive/search?q={{query:url}}\"" },
             "j": { icon: "  ", label: "Jira",      cmd: "google-chrome https://cadenceneuro.atlassian.net/issues?filter=11558", shift_cmd: "google-chrome https://cadenceneuro.atlassian.net/browse/{{query}}" },
