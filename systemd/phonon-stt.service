@@ -1,0 +1,21 @@
+[Unit]
+Description=Phonon-2 speech-to-text server (for hypr-dictate)
+Documentation=https://www.fermionresearch.com/docs/speech/
+
+# Venv: uv venv --python 3.12 ~/.local/share/phonon/.venv
+#   uv pip install --python ~/.local/share/phonon/.venv \
+#     --index-url https://download.pytorch.org/whl/cpu \
+#     --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match \
+#     fermion-research torch safetensors soundfile scipy zstandard
+# The model (~160 MB) downloads to the Hugging Face cache on first start.
+# Resident it holds ~1 GB of RAM; stop the unit to give that back.
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/rm -f %t/phonon.sock
+ExecStart=%h/.local/share/phonon/.venv/bin/fermion serve phonon-2 --unix-socket %t/phonon.sock
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

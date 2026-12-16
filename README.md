@@ -7,6 +7,7 @@ hyprland + quickshell desktop configuration and supporting scripts.
 - `hypr/` — hyprland configuration
 - `quickshell/` — quickshell configuration
 - `scripts/` — hyprland-specific utilities (`hypr-theme` re-themes from a wallpaper; needs `wallpal` (~/repos/wallpal) on PATH)
+- `systemd/` — user units, linked into `~/.config/systemd/user` (`phonon-stt.service`: the Phonon-2 speech-to-text server behind `hypr-dictate`, Super+B held)
 - `setup` — installs the configuration via symlinks
 
 ## Setup

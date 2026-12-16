@@ -1,0 +1,158 @@
+#!/bin/sh
+# Hold-to-talk dictation with Phonon-2 (FermionResearch, local, CPU).
+#
+#   hypr-dictate record   record the mic until `stop`, then transcribe and
+#                         type the text into the focused window (wtype), or
+#                         copy it (wl-copy) when no window has focus
+#   hypr-dictate stop     end the running recording
+#
+# Bound to Super+B held / released in hypr/hyprland/dictate.lua, which also
+# drives the orb around the cursor (quickshell/modules/dictate); this script
+# tells the orb how it ended via `qs ipc call dictate finish <state>`.
+#
+# Transcription goes to a resident `fermion serve phonon-2` on a unix socket
+# (systemd/phonon-stt.service) - loading the engine takes 10-40 s, decoding
+# a few seconds of speech ~0.2 s. Started on demand if it isn't running.
+#
+# Optional hotwords (names/jargon to favour, one per line, # comments):
+#   ${XDG_CONFIG_HOME:-~/.config}/hypr-dictate/hotwords.txt
+
+set -u
+
+RUN=${XDG_RUNTIME_DIR:-/tmp}/hypr-dictate
+SOCK=${PHONON_SOCKET:-${XDG_RUNTIME_DIR:-/tmp}/phonon.sock}
+HOTWORDS=${XDG_CONFIG_HOME:-$HOME/.config}/hypr-dictate/hotwords.txt
+MAX_SECONDS=120
+# Below this the press was a tap (or nothing was said): 0.3 s of s16 mono.
+MIN_BYTES=$((16000 * 2 * 3 / 10 + 44))
+
+mkdir -p "$RUN"
+PIDFILE=$RUN/record.pid
+STOPFLAG=$RUN/stop
+WAV=$RUN/rec.wav
+
+orb() {
+    qs ipc call dictate finish "$1" >/dev/null 2>&1 &
+}
+
+fail() {
+    orb error
+    notify-send -a Quickshell -u critical -t 6000 "Dictation failed" "$1"
+    exit 1
+}
+
+server_up() {
+    [ -S "$SOCK" ] && curl -sf --max-time 1 --unix-socket "$SOCK" http://phonon/health >/dev/null 2>&1
+}
+
+ensure_server() {
+    server_up && return 0
+    systemctl --user start phonon-stt.service 2>/dev/null ||
+        fail "phonon-stt.service isn't installed (see systemd/phonon-stt.service)"
+    notify-send -a Quickshell -t 4000 "Dictation" "Loading Phonon-2..."
+    i=0
+    while ! server_up; do
+        i=$((i + 1))
+        [ "$i" -gt 120 ] && fail "Phonon server didn't come up (journalctl --user -u phonon-stt)"
+        systemctl --user is-failed -q phonon-stt.service &&
+            fail "phonon-stt.service failed (journalctl --user -u phonon-stt)"
+        sleep 0.5
+    done
+}
+
+hotwords() {
+    [ -r "$HOTWORDS" ] || return 0
+    sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' "$HOTWORDS" | paste -sd, - | sed 's/,/, /g'
+}
+
+output() {
+    text=$1
+    class=$(hyprctl activewindow -j 2>/dev/null | jq -r '.class // empty' 2>/dev/null)
+    if [ -n "$class" ]; then
+        if ! err=$(wtype -- "$text" 2>&1); then
+            # Don't lose the words: keep them on the clipboard.
+            printf '%s' "$text" | wl-copy
+            fail "wtype: ${err:-exited non-zero} (text copied to clipboard)"
+        fi
+    else
+        printf '%s' "$text" | wl-copy
+        notify-send -a Quickshell -t 3000 "Dictation copied" "$(printf '%s' "$text" | cut -c1-120)"
+    fi
+}
+
+record() {
+    # A leftover session (e.g. a lost release) is ended, not doubled.
+    [ -f "$PIDFILE" ] && kill -USR1 "$(cat "$PIDFILE")" 2>/dev/null
+    rm -f "$WAV"
+    # A stop flag only counts if it was just written for this press (the
+    # release racing ahead of us); an older one is left over from a release
+    # that came after a recording had already ended on its own.
+    if [ -e "$STOPFLAG" ] && [ -z "$(find "$STOPFLAG" -newermt '-1 seconds' 2>/dev/null)" ]; then
+        rm -f "$STOPFLAG"
+    fi
+
+    # SIGTERM, not SIGINT: background jobs of a non-interactive shell start
+    # with SIGINT ignored. timeout passes it on to pw-record, which closes
+    # the file cleanly on either, and also caps the length.
+    timeout -s TERM "$MAX_SECONDS" pw-record --rate 16000 --channels 1 --format s16 "$WAV" 2>"$RUN/pw-record.err" &
+    rec=$!
+    stopped=0
+    trap 'stopped=1; kill -TERM "$rec" 2>/dev/null' USR1
+    echo $$ >"$PIDFILE"
+    # stop() writes the flag when it ran before the pidfile existed.
+    if [ -e "$STOPFLAG" ]; then
+        stopped=1
+        kill -TERM "$rec" 2>/dev/null
+    fi
+
+    # The first wait returns early when USR1 arrives; the second waits for
+    # pw-record to finish the file.
+    wait "$rec"
+    wait "$rec" 2>/dev/null
+    rm -f "$PIDFILE" "$STOPFLAG"
+    trap - USR1
+
+    # No file: pw-record failed on its own, or was stopped before it got
+    # going (a very quick tap).
+    if [ ! -f "$WAV" ] && [ "$stopped" = 0 ]; then
+        fail "pw-record: $(head -n 3 "$RUN/pw-record.err")"
+    fi
+    if [ ! -f "$WAV" ] || [ "$(stat -c %s "$WAV")" -lt "$MIN_BYTES" ]; then
+        orb empty
+        exit 0
+    fi
+
+    ensure_server
+    set -- -F file=@"$WAV" -F response_format=text
+    hw=$(hotwords)
+    [ -n "$hw" ] && set -- "$@" --form-string prompt="$hw"
+    text=$(curl -sS --fail-with-body --max-time 60 --unix-socket "$SOCK" \
+        http://phonon/v1/audio/transcriptions "$@" 2>&1) || fail "$text"
+    text=$(printf '%s' "$text" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+
+    if [ -z "$text" ]; then
+        orb empty
+        exit 0
+    fi
+    orb done
+    output "$text"
+}
+
+stop() {
+    # Either record() sees the flag, or this sees its pidfile on the
+    # re-check - whichever order the two processes interleave in.
+    if [ ! -f "$PIDFILE" ]; then
+        : >"$STOPFLAG"
+        [ -f "$PIDFILE" ] || exit 0
+    fi
+    kill -USR1 "$(cat "$PIDFILE")" 2>/dev/null
+}
+
+case ${1:-} in
+record) record ;;
+stop) stop ;;
+*)
+    echo "usage: hypr-dictate record|stop" >&2
+    exit 2
+    ;;
+esac

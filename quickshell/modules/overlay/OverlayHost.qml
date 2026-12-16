@@ -3,9 +3,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.modules.bolt
+import qs.modules.dictate
 
-// One overlay-layer window per screen hosting every OverlaySurface and the
-// bolts (see Overlays.qml). Instantiate once from shell.qml.
+// One overlay-layer window per screen hosting every OverlaySurface, the
+// bolts and the dictation orb (see Overlays.qml). Instantiate once from shell.qml.
 //
 // Mapped only while it has something on it (plus BoltConfig.lingerMs so
 // rapid follow-ups reuse the surface), so there's no idle fullscreen layer
@@ -28,7 +29,7 @@ Scope {
 
             property var surfaces: []
             readonly property bool modal: Overlays.modalScreen === host.screenName
-            readonly property bool busy: host.surfaces.length > 0 || host.modal || bolt.striking || trail.busy
+            readonly property bool busy: host.surfaces.length > 0 || host.modal || bolt.striking || trail.busy || orb.busy
 
             function attach(surface) {
                 surface.parent = layer;
@@ -103,6 +104,12 @@ Scope {
             BoltTrail {
                 id: trail
                 anchors.fill: parent
+            }
+
+            DictateOrb {
+                id: orb
+                anchors.fill: parent
+                screen: host.modelData
             }
 
             // Bolts.strike() requests landing on this screen, in global

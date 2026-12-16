@@ -13,11 +13,12 @@ import qs.modules.clipboard
 import qs.modules.overlay
 import qs.modules.gif
 import qs.modules.screens
+import qs.modules.dictate
 
 ShellRoot {
     // Singletons are created on first use; touch the ones that own an
     // IpcHandler so `qs ipc call` works before anything else references them.
-    Component.onCompleted: [Gif, ImagePicker, Keybinds, Screens]
+    Component.onCompleted: [Gif, ImagePicker, Keybinds, Screens, Dictate]
     Connections {
         target: Quickshell
 

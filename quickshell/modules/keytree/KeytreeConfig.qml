@@ -87,7 +87,6 @@ Singleton {
     // keeps none for it.
     readonly property var trees: ({
       "default": {
-        "i": { icon: "  ", label: "Iriun",    cmd: "iriunwebcam" },
         "k": { icon: "  ", label: "Bible",    cmd: "alacritty -e nvim ~/dox/bible_kjv.txt" },
         "l": { icon: "  ", label: "Download", cmd: "xdg-open \"$HOME/dl/$(ls -t $HOME/dl | head -n 1)\"" },
         "c": { icon: "󰄛  ", label: "C&H",      cmd: "mupdf -r 180 ~/dox/books/The\\ Complete\\ Calvin\\ \\&\\ Hobbes.pdf $((1 + RANDOM % 1350))" },

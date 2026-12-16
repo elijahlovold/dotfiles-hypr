@@ -1,17 +1,19 @@
 require("hyprland.variables")
 local bolt = require("hyprland.bolt")
+local dictate = require("hyprland.dictate")
 local monitors = require("hyprland.monitors")
 
 local mod = "SUPER"
 
+hl.bind(mod .. " + CTRL + SHIFT + E", hl.dsp.exit())
+
 --- core window management (i3: h/j/k/l focus, mod+q kill, etc.) ---
 hl.bind(mod .. " + Q", hl.dsp.window.close())
 
-hl.bind(mod .. " + CTRL + SHIFT + E", hl.dsp.exit())
 -- i3: mod+space "focus mode_toggle" - jump between the floating and tiled
 -- layers of the current workspace, landing on whichever window of the other
 -- layer was focused most recently (lowest focus_history_id).
-hl.bind(mod .. " + Space", function()
+hl.bind(mod .. " + B", function()
     local active = hl.get_active_window()
     if not active or not active.workspace then
         return
@@ -26,16 +28,12 @@ hl.bind(mod .. " + Space", function()
         bolt.focus({ window = target })()
     end
 end)
-hl.bind(mod .. " + SHIFT + Space", hl.dsp.window.float({ action = "toggle" }))
--- Show/hide the quickshell bar (quickshell/modules/bar/Bar.qml listens for
--- this custom event - same route as the bolts, no process spawned).
-hl.bind(mod .. " + CTRL + Space", hl.dsp.event("bar:toggle"))
-hl.bind(mod .. " + F", hl.dsp.window.fullscreen({ action = "toggle" }))
+hl.bind(mod .. " + SHIFT + B", hl.dsp.window.float({ action = "toggle" }))
 
 -- i3: mod+s layout stacking / mod+w layout tabbed -> Hyprland's window groups are the
 -- closest equivalent to both (there's no separate stacked-vs-tabbed container type).
+hl.bind(mod .. " + F", hl.dsp.window.fullscreen({ action = "toggle" }))
 hl.bind(mod .. " + S", hl.dsp.group.toggle())
-
 hl.bind(mod .. " + W", hl.dsp.layout("fit active"))
 hl.bind(mod .. " + E", hl.dsp.layout("colresize 0.49"))
 hl.bind(mod .. " + SHIFT + E", hl.dsp.layout("fit toend"))
@@ -219,6 +217,8 @@ hl.bind("SUPER + SHIFT + Print", hl.dsp.exec_cmd(
 
 -- --- apps ---
 -- Quickshell keytree + utils
+hl.bind(mod .. " + CTRL + Space", hl.dsp.event("bar:toggle"))
+
 hl.bind(mod .. " + D", hl.dsp.exec_cmd("qs ipc call keytree toggle default"))
 hl.bind(mod .. " + Y", hl.dsp.exec_cmd("qs ipc call keytree toggle stator"))
 hl.bind(mod .. " + U", hl.dsp.exec_cmd("qs ipc call keytree toggle utils"))
@@ -256,6 +256,12 @@ hl.bind(mod .. " + SHIFT + U", bolt.exec("firefox --new-window https://www.steve
 
 hl.bind(mod .. " + SHIFT + P", hl.dsp.exec_cmd("rofimoji"))
 hl.bind(mod .. " + CTRL + P", hl.dsp.exec_cmd("password-picker"))
+
+-- Hold Super+Space to dictate: speech -> Phonon-2 -> typed into the focused
+-- window, or copied with nothing focused (hyprland/dictate.lua, which also
+-- binds the release and watches the key so a missed release can't leave it
+-- recording).
+dictate.bind(mod, "Space")
 
 -- -- --- stats overlay mode (i3: mod+apostrophe hold-to-show) ---
 -- hl.bind(mod .. " + apostrophe", hl.dsp.exec_cmd("/home/elovold/sdbx/cpp_overlay/build/overlay"))

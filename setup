@@ -38,6 +38,16 @@ mkdir -p "$CONFIG_HOME" "$BIN_DIR" ||
 link "$SCRIPT_DIR/hypr" "$CONFIG_HOME/hypr"
 link "$SCRIPT_DIR/quickshell" "$CONFIG_HOME/quickshell"
 
+# systemd user units (enable them yourself: systemctl --user enable --now <unit>)
+if [ -d "$SCRIPT_DIR/systemd" ]; then
+    mkdir -p "$CONFIG_HOME/systemd/user" ||
+        die "failed to create $CONFIG_HOME/systemd/user"
+    for unit in "$SCRIPT_DIR/systemd"/*; do
+        [ -f "$unit" ] || continue
+        link "$unit" "$CONFIG_HOME/systemd/user/$(basename "$unit")"
+    done
+fi
+
 # Scripts
 if [ -d "$SCRIPT_DIR/scripts" ]; then
     for script in "$SCRIPT_DIR/scripts"/*; do
