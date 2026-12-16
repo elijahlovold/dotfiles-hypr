@@ -46,7 +46,6 @@ Item {
             drives: DrivesState.drives
             phones: DrivesState.phones
             phoneMount: DrivesState.phoneMount
-            onActionFinished: DrivesState.refresh()
         }
     }
 }

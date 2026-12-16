@@ -1,28 +1,32 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
-import Quickshell
-import Quickshell.Io
 import qs.modules.theme
-import qs.modules.common
 import qs.modules.overlay
 import "../common/Format.js" as Format
 
-// Drive/phone popup, opened from Drives.qml. Every disk's filesystems, the
-// removable ones first.
-//   Docked: a two-column bento of tiles - a ring for % used (dashed while
-//   unmounted / unknown), name, size · fstype and one state chip. Clicking
-//   a tile mounts it if needed and opens a terminal there; the per-tile
-//   actions (unmount / eject, phone GUI / mirror) float over its corner on
-//   hover. Small internal partitions (EFI, /boot) are left to the map.
-//   Floating: a storage map - one strip per physical disk, partitions as
-//   segments sized by capacity and filled to their used fraction, unmounted
-//   ones hatched, eject on the disk header - with the phone drawn as a
-//   handset on the right holding its actions.
-// All actions go through scripts/hypr-usb (udisksctl for drives,
-// aft-mtp-mount / android-file-transfer / scrcpy for phones), run as a
-// Process so a failure's stderr can be shown inline instead of silently
-// vanishing.
+// Drive/phone popup, opened from Drives.qml. A plain text listing in the
+// spirit of the Homelab and Sound popups: one header line per physical disk,
+// then one monospace row per filesystem -
+//
+//   ▸ Samsung SSD 990 PRO           nvme0n1 · 1.8T
+//   › ● root    ext4   ━━━━━━━━━━──────  58%  1.1T/1.8T
+//     ○ data    btrfs  ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    —   not mounted
+//   ▸ Phone
+//     ● Pixel 8  MTP   mounted
+//    ⏎ open  u unmount  e eject                       r refresh
+//
+// ● mounted, ○ not mounted, ◌ working, ✗ last action failed. Bars are % used
+// (thin Rectangles, as in SoundPreview), red from 95%. Floating widens the
+// rows to add free space and the mountpoint.
+//
+// Keys: j/k/gg/G move, Enter opens (mounts if needed, terminal there), u
+// unmounts, e ejects the row's disk; on the phone f = Android File Transfer,
+// m = mirror (scrcpy). r re-lists. The hint line acts on the cursor row and
+// is clickable; hovering a row moves the cursor there, clicking it opens.
+// Actions run in DrivesState (scripts/hypr-usb), so they outlive the popup:
+// the ones that open a window (open, files, mirror) close it first so the
+// new window gets focus, the rest keep it open with their progress / error
+// on the status line.
 PillPopup {
     id: popup
 
@@ -33,24 +37,15 @@ PillPopup {
     required property var phones
     required property string phoneMount
 
-    signal actionFinished
+    readonly property string status: DrivesState.status
+    readonly property bool busy: DrivesState.busy
+    readonly property string busyPath: DrivesState.busyPath
+    readonly property string errorPath: DrivesState.errorPath
 
-    property string status: ""
-    property string lastError: ""
-    // Device the running / last failed action was about, for its chip.
-    property string busyPath: ""
-    property string errorPath: ""
-    readonly property bool busy: actionProc.running
-
-    readonly property color errorColor: Theme.error
-    readonly property color trackColor: Theme.withAlpha(Theme.foreground, 0.12)
-    readonly property real gib: 1024 * 1024 * 1024
-
-    readonly property var sorted: popup.drives.filter(d => d.removable).concat(popup.drives.filter(d => !d.removable))
-    readonly property var tiles: popup.sorted.filter(d => d.removable || d.size >= 2 * popup.gib)
     readonly property var disks: {
+        const sorted = popup.drives.filter(d => d.removable).concat(popup.drives.filter(d => !d.removable));
         const out = [], byPath = {};
-        for (const d of popup.sorted) {
+        for (const d of sorted) {
             if (!byPath[d.disk]) {
                 byPath[d.disk] = {
                     path: d.disk,
@@ -69,15 +64,13 @@ PillPopup {
     readonly property var phone: popup.phones.length > 0 ? popup.phones[0] : null
     readonly property bool phoneMounted: popup.phoneMount.length > 0
 
-    function run(args, message, path) {
-        if (actionProc.running)
+    // `launches`: the action opens a window - close first (PillPopup.launch).
+    function run(args, message, path, launches) {
+        if (DrivesState.busy)
             return;
-        popup.status = message;
-        popup.lastError = "";
-        popup.busyPath = path ?? "";
-        popup.errorPath = "";
-        actionProc.command = ["hypr-usb"].concat(args);
-        actionProc.running = true;
+        if (launches)
+            popup.close();
+        DrivesState.run(args, message, path, launches);
     }
 
     // Used fraction, or -1 when unmounted / not reported.
@@ -89,700 +82,449 @@ PillPopup {
 
     function displayName(d) {
         const mp = d.mountpoint === "/" ? "root" : d.mountpoint.split("/").pop();
-        return d.label || mp || (d.removable ? d.model : "") || d.path.replace("/dev/", "");
+        return d.label || mp || d.path.replace("/dev/", "");
     }
 
-    function kindGlyph(kind) {
-        if (kind === "usb")
-            return String.fromCodePoint(0xf129e); // md-usb_flash_drive
-        if (kind === "sd")
-            return String.fromCodePoint(0xf07dc); // md-micro_sd
-        return String.fromCodePoint(0xf02ca); // md-harddisk
-    }
-
-    function chipText(d) {
-        if (popup.busy && popup.busyPath === d.path)
-            return "working…";
-        if (popup.errorPath === d.path || popup.errorPath === d.disk)
-            return "error";
-        if (d.mountpoint.length === 0)
-            return "idle";
-        return d.removable ? "mounted" : d.mountpoint;
-    }
-
-    // Segment widths for one disk strip: proportional to partition size,
-    // clamped to a readable minimum, the rest sharing what's left.
-    function segWidths(parts, total) {
-        const gap = 4, minW = 84, avail = total - gap * (parts.length - 1);
-        const widths = parts.map(() => 0), fixed = parts.map(() => false);
-        for (let pass = 0; pass < parts.length; pass++) {
-            let free = avail, weight = 0;
-            parts.forEach((p, i) => {
-                if (fixed[i])
-                    free -= minW;
-                else
-                    weight += Math.max(1, Number(p.size));
-            });
-            let changed = false;
-            parts.forEach((p, i) => {
-                if (fixed[i])
-                    return;
-                widths[i] = free * Math.max(1, Number(p.size)) / weight;
-                if (widths[i] < minW) {
-                    fixed[i] = true;
-                    changed = true;
-                }
-            });
-            if (!changed)
-                break;
-        }
-        return widths.map((w, i) => Math.floor(fixed[i] ? minW : w));
-    }
-
-    // stderr's end and the exit can arrive in either order - whichever
-    // lands second settles the final status line.
-    Process {
-        id: actionProc
-        stderr: StdioCollector {
-            id: actionErr
-            onStreamFinished: {
-                const err = actionErr.text.trim();
-                popup.lastError = err.length > 0 ? err.split("\n").pop() : "";
-                if (!actionProc.running && popup.lastError.length > 0)
-                    popup.status = popup.lastError;
-            }
-        }
-        onExited: code => {
-            popup.status = code === 0 ? "" : (popup.lastError || "Failed (exit " + code + ")");
-            popup.errorPath = code === 0 ? "" : popup.busyPath;
-            popup.busyPath = "";
-            popup.actionFinished();
-        }
+    // ● mounted, ○ not, ◌ working, ✗ failed.
+    function stateGlyph(path, disk, mounted) {
+        if (popup.busy && popup.busyPath === path)
+            return "◌";
+        if (popup.errorPath.length > 0 && (popup.errorPath === path || popup.errorPath === disk))
+            return "✗";
+        return mounted ? "●" : "○";
     }
 
     // Fill levels have no event of their own - re-list on open.
-    Component.onCompleted: popup.actionFinished()
+    Component.onCompleted: DrivesState.refresh()
 
-    component Chip: Rectangle {
-        id: chip
-        property string text: ""
-        property bool on: false
-        property bool error: false
+    // ── Cursor + actions ─────────────────────────────────────────────────
+    // Every selectable row top to bottom, tracked by key so a re-list
+    // doesn't move the cursor. Disk headers aren't rows: e on any of a
+    // disk's partitions ejects it.
+    readonly property var entries: {
+        const out = [];
+        for (const disk of popup.disks)
+            for (const p of disk.parts)
+                out.push({ key: p.path, part: p });
+        for (const ph of popup.phones)
+            out.push({ key: "phone:" + ph.id, phone: ph });
+        return out;
+    }
+    property string cursorKey: ""
+    readonly property int cursorIndex: popup.entries.findIndex(e => e.key === popup.cursorKey)
+    readonly property var cursorEntry: popup.entries[popup.cursorIndex] ?? null
 
-        implicitWidth: chipText.implicitWidth + 10
-        implicitHeight: 16
-        radius: 4
-        color: chip.error ? Theme.withAlpha(popup.errorColor, 0.2) : chip.on ? Theme.withAlpha(Theme.accent, 0.2) : Theme.withAlpha(Theme.foreground, 0.08)
+    function moveCursor(index) {
+        if (popup.entries.length > 0)
+            popup.cursorKey = popup.entries[Math.max(0, Math.min(popup.entries.length - 1, index))].key;
+    }
 
-        Text {
-            id: chipText
-            anchors.centerIn: parent
-            text: chip.text
-            color: chip.error ? popup.errorColor : chip.on ? Theme.text : Theme.dimText
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSize - 5
+    onKeyboardActivated: {
+        if (popup.cursorIndex < 0)
+            popup.moveCursor(0);
+    }
+
+    // What the cursor row can do: [{ key, label, run }], in hint order.
+    readonly property var actions: {
+        const e = popup.cursorEntry;
+        if (!e)
+            return [];
+        if (e.phone) {
+            const out = [
+                { key: "⏎", label: popup.phoneMounted ? "open" : "mount", run: () => popup.run(["open-phone"], "Mounting phone…", "phone", true) },
+                { key: "f", label: "files", run: () => popup.run(["gui-phone"], "Opening Android File Transfer…", "phone", true) },
+                { key: "m", label: "mirror", run: () => popup.run(["scrcpy"], "Starting scrcpy…", "phone", true) }
+            ];
+            if (popup.phoneMounted)
+                out.push({ key: "u", label: "unmount", run: () => popup.run(["unmount-phone"], "Unmounting phone…", "phone") });
+            return out;
+        }
+        const p = e.part;
+        const out = [{ key: "⏎", label: p.mountpoint.length > 0 ? "open" : "mount", run: () => popup.run(["open", p.path], "Opening " + p.path + "…", p.path, true) }];
+        if (p.removable && p.mountpoint.length > 0)
+            out.push({ key: "u", label: "unmount", run: () => popup.run(["unmount", p.path], "Unmounting " + p.path + "…", p.path) });
+        if (p.removable)
+            out.push({ key: "e", label: "eject", run: () => popup.run(["eject", p.disk], "Ejecting " + p.disk + "…", p.disk) });
+        return out;
+    }
+
+    function trigger(key) {
+        const a = popup.actions.find(a => a.key === key);
+        if (a)
+            a.run();
+    }
+
+    onVimAction: (name, count) => {
+        switch (name) {
+        case "down":
+            popup.moveCursor(Math.max(popup.cursorIndex, 0) + count);
+            break;
+        case "up":
+            popup.moveCursor(Math.max(popup.cursorIndex, 0) - count);
+            break;
+        case "top":
+            popup.moveCursor(0);
+            break;
+        case "bottom":
+            popup.moveCursor(popup.entries.length - 1);
+            break;
+        case "select":
+            popup.trigger("⏎");
+            break;
+        case "key:r":
+            DrivesState.refresh();
+            break;
+        default:
+            if (name.startsWith("key:"))
+                popup.trigger(name.slice(4));
         }
     }
 
-    // One bento tile: ring on the left, three text lines, hover actions.
-    component Tile: Rectangle {
-        id: tile
-        signal clicked
+    // ── Layout ───────────────────────────────────────────────────────────
+    TextMetrics {
+        id: charMetrics
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.fontSize - 3
+        text: "0"
+    }
+    readonly property real ch: Math.ceil(charMetrics.advanceWidth)
+    // Column widths in characters; the bar takes what's left.
+    readonly property var cols: popup.floating
+        ? { name: 14, fs: 7, pct: 5, size: 12, free: 11, mount: 18 }
+        : { name: 11, fs: 6, pct: 5, size: 11, free: 0, mount: 0 }
+
+    component Cell: Text {
+        id: cell
+        property int chars: 0
+        // Fixed column when `chars` is set; otherwise the Text's own width
+        // (binding it to implicitWidth loops once elide kicks in).
+        Binding on width {
+            when: cell.chars > 0
+            value: cell.chars * popup.ch
+        }
+        color: Theme.dimText
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.fontSize - 3
+        elide: Text.ElideRight
+    }
+
+    // Thin used-space bar; dotted line while there's no figure.
+    component UsageBar: Item {
+        id: bar
         property real frac: -1
-        property color ringColor: Theme.accent
-        // Ring centre: the % (StyledText) or a glyph.
-        property string ringText: ""
-        property color ringTextColor: Theme.dimText
-        property bool ringTextLarge: false
-        property string title: ""
-        property string meta: ""
-        property string chipLabel: ""
-        property bool chipOn: false
-        property bool chipError: false
-        default property alias actions: tileActions.data
-        readonly property bool hovered: tileHover.hovered
+        height: 12
 
-        height: 66
-        radius: 8
-        color: tileMa.containsMouse ? Theme.hoverBg : Theme.withAlpha(Theme.foreground, 0.03)
-        border.width: 1
-        border.color: tile.chipError ? Theme.withAlpha(popup.errorColor, 0.5) : Theme.withAlpha(Theme.foreground, 0.1)
+        Rectangle {
+            visible: bar.frac >= 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            height: 4
+            radius: 2
+            color: Theme.withAlpha(Theme.dimText, 0.35)
 
-        HoverHandler {
-            id: tileHover
+            Rectangle {
+                width: parent.width * Math.max(0, bar.frac)
+                height: parent.height
+                radius: parent.radius
+                color: bar.frac >= 0.95 ? Theme.error : Theme.accent
+            }
+        }
+        Cell {
+            visible: bar.frac < 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            clip: true
+            elide: Text.ElideNone
+            text: "┄".repeat(64)
+            opacity: 0.5
+        }
+    }
+
+    // One selectable line: cursor mark, state glyph, then whatever cells.
+    component Line: Rectangle {
+        id: line
+        required property string rowKey
+        property string glyph: ""
+        property color glyphColor: Theme.dimText
+        default property alias cells: lineCells.data
+        signal activated
+        readonly property bool isCursor: popup.cursorKey === line.rowKey
+
+        width: parent?.width ?? 0
+        height: 20
+        radius: 3
+        color: line.isCursor ? Theme.hoverBg : "transparent"
+
+        Row {
+            id: lineCells
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: popup.ch
+
+            Cell {
+                chars: 1
+                text: line.isCursor ? "›" : ""
+                color: Theme.accent
+                font.bold: true
+            }
+            Cell {
+                chars: 1
+                text: line.glyph
+                color: line.glyphColor
+            }
         }
 
         MouseArea {
-            id: tileMa
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: tile.clicked()
+            onEntered: popup.cursorKey = line.rowKey
+            onClicked: line.activated()
         }
+    }
 
-        // % used: dashed track while there's no figure.
-        UsageRing {
-            id: tileRing
-            anchors.left: parent.left
-            anchors.leftMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            fraction: tile.frac
-            color: tile.ringColor
-            trackColor: popup.trackColor
-            dashed: tile.frac < 0
-            hideEmpty: true
-
-            Text {
-                anchors.centerIn: parent
-                textFormat: Text.StyledText
-                text: tile.ringText
-                color: tile.ringTextColor
-                font.family: Theme.fontFamily
-                font.pixelSize: tile.ringTextLarge ? Theme.fontSize + 1 : Theme.fontSize - 3
-                font.bold: !tile.ringTextLarge
-            }
+    // Disk / section header.
+    component Header: Row {
+        property string title: ""
+        property string meta: ""
+        spacing: popup.ch
+        Cell {
+            text: "▸"
+            color: Theme.dimText
         }
-
-        Column {
-            anchors.left: tileRing.right
-            anchors.leftMargin: 10
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 1
-
-            Text {
-                width: parent.width
-                text: tile.title
-                color: Theme.text
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSize - 3
-                font.bold: true
-                elide: Text.ElideRight
-            }
-            Text {
-                width: parent.width
-                text: tile.meta
-                color: Theme.dimText
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSize - 5
-                elide: Text.ElideRight
-            }
-            Item {
-                width: 1
-                height: 2
-            }
-            Chip {
-                width: Math.min(implicitWidth, parent.width)
-                text: tile.chipLabel
-                on: tile.chipOn
-                error: tile.chipError
-            }
+        Cell {
+            text: parent.title
+            color: Theme.text
+            font.bold: true
         }
-
-        Rectangle {
-            visible: tile.hovered && tileActions.children.length > 0
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 5
-            width: tileActions.implicitWidth + 12
-            height: 22
-            radius: 6
-            // Opaque - it sits over the tile's title.
-            color: Theme.color0
-            border.width: 1
-            border.color: Theme.withAlpha(Theme.foreground, 0.1)
-
-            Row {
-                id: tileActions
-                anchors.centerIn: parent
-                height: parent.height
-                spacing: 10
-            }
+        Cell {
+            text: parent.meta
         }
     }
 
     Item {
         id: card
-        width: popup.floating ? 780 : 340
-        height: (layoutLoader.item?.implicitHeight ?? 0) + 32
-
-        Loader {
-            id: layoutLoader
-            x: 16
-            y: 16
-            width: card.width - 32
-            sourceComponent: popup.floating ? floatView : dockView
-        }
-    }
-
-    // ── Docked: ring bento ───────────────────────────────────────────────
-    Component {
-        id: dockView
+        width: popup.floating ? 720 : 400
+        height: layout.implicitHeight + 28
 
         Column {
-            id: dockLayout
-            spacing: 8
+            id: layout
+            x: 14
+            y: 14
+            width: card.width - 28
+            spacing: 2
 
+            // Title line
             Item {
-                width: parent.width
-                height: dockTitle.height
+                width: layout.width
+                height: titleText.implicitHeight + 6
                 Text {
-                    id: dockTitle
-                    text: "Devices"
+                    id: titleText
+                    text: "Storage"
                     color: Theme.text
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSize
                     font.bold: true
                 }
+                Cell {
+                    anchors.right: parent.right
+                    anchors.baseline: titleText.baseline
+                    text: {
+                        const mounted = popup.drives.filter(d => d.mountpoint.length > 0).length;
+                        const removable = popup.disks.filter(d => d.removable).length;
+                        return mounted + "/" + popup.drives.length + " mounted · "
+                               + popup.disks.length + (popup.disks.length === 1 ? " disk" : " disks")
+                               + (removable > 0 ? " · " + removable + " removable" : "");
+                    }
+                }
             }
 
-            Grid {
-                id: tileGrid
-                columns: 2
-                spacing: 8
-                readonly property real tileWidth: (dockLayout.width - spacing) / 2
+            Cell {
+                visible: popup.drives.length === 0 && popup.phones.length === 0
+                text: "  no drives found"
+            }
 
-                Repeater {
-                    model: popup.tiles
-                    delegate: Tile {
-                        id: driveTile
-                        required property var modelData
-                        readonly property bool mounted: modelData.mountpoint.length > 0
+            Repeater {
+                model: popup.disks
+                delegate: Column {
+                    id: diskBlock
+                    required property var modelData
+                    width: layout.width
+                    spacing: 0
 
-                        width: tileGrid.tileWidth
-                        title: popup.displayName(modelData)
-                        meta: Format.bytes(modelData.size) + " · " + modelData.fstype
-                        frac: popup.usedFrac(modelData)
-                        ringColor: driveTile.frac >= 0.95 ? popup.errorColor : Theme.accent
-                        ringText: driveTile.frac >= 0
-                                  ? Math.round(driveTile.frac * 100) + "<font size=\"1\">%</font>"
-                                  : popup.kindGlyph(modelData.kind)
-                        ringTextColor: driveTile.frac >= 0 ? Theme.text : Theme.dimText
-                        ringTextLarge: driveTile.frac < 0
-                        chipLabel: popup.chipText(modelData)
-                        chipOn: driveTile.mounted
-                        chipError: driveTile.chipLabel === "error"
-                        onClicked: popup.run(["open", modelData.path], "Opening " + modelData.path + "…", modelData.path)
+                    Item {
+                        width: 1
+                        height: 4
+                    }
+                    Header {
+                        title: diskBlock.modelData.model || diskBlock.modelData.path.replace("/dev/", "")
+                        meta: diskBlock.modelData.path.replace("/dev/", "") + " · " + Format.bytes(diskBlock.modelData.size)
+                              + " · " + diskBlock.modelData.kind + (diskBlock.modelData.removable ? " · removable" : "")
+                    }
 
-                        IconButton {
-                            text: String.fromCodePoint(0xf018d) // md-console
-                            onTriggered: popup.run(["open", driveTile.modelData.path], "Opening " + driveTile.modelData.path + "…", driveTile.modelData.path)
-                        }
-                        IconButton {
-                            visible: driveTile.mounted && driveTile.modelData.removable
-                            text: String.fromCodePoint(0xf0338) // md-link_off
-                            onTriggered: popup.run(["unmount", driveTile.modelData.path], "Unmounting…", driveTile.modelData.path)
-                        }
-                        IconButton {
-                            visible: driveTile.modelData.removable
-                            danger: true
-                            text: String.fromCodePoint(0xf01ea) // md-eject
-                            onTriggered: popup.run(["eject", driveTile.modelData.disk], "Ejecting " + driveTile.modelData.disk + "…", driveTile.modelData.disk)
+                    Repeater {
+                        model: diskBlock.modelData.parts
+                        delegate: Line {
+                            id: partLine
+                            required property var modelData
+                            readonly property bool mounted: modelData.mountpoint.length > 0
+                            readonly property real frac: popup.usedFrac(modelData)
+                            // Fixed cells + cursor/glyph + spacings; the bar gets the rest.
+                            readonly property real fixedChars: 2 + popup.cols.name + popup.cols.fs + popup.cols.pct + popup.cols.size
+                                                               + popup.cols.free + popup.cols.mount
+                                                               + 7 + (popup.cols.free > 0 ? 1 : 0) + (popup.cols.mount > 0 ? 1 : 0)
+
+                            rowKey: modelData.path
+                            glyph: popup.stateGlyph(modelData.path, modelData.disk, partLine.mounted)
+                            glyphColor: partLine.glyph === "✗" ? Theme.error : partLine.mounted ? Theme.accent : Theme.dimText
+                            onActivated: popup.trigger("⏎")
+
+                            Cell {
+                                chars: popup.cols.name
+                                text: popup.displayName(partLine.modelData)
+                                color: partLine.mounted ? Theme.text : Theme.dimText
+                            }
+                            Cell {
+                                chars: popup.cols.fs
+                                text: partLine.modelData.fstype
+                            }
+                            UsageBar {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(popup.ch * 4, partLine.width - partLine.fixedChars * popup.ch)
+                                frac: partLine.frac
+                            }
+                            Cell {
+                                chars: popup.cols.pct
+                                horizontalAlignment: Text.AlignRight
+                                text: partLine.frac >= 0 ? Math.round(partLine.frac * 100) + "%" : "—"
+                                color: partLine.frac >= 0.95 ? Theme.error : partLine.frac >= 0 ? Theme.text : Theme.dimText
+                            }
+                            Cell {
+                                chars: popup.cols.size
+                                text: partLine.frac >= 0
+                                      ? Format.bytes(partLine.modelData.fsused) + "/" + Format.bytes(partLine.modelData.fssize)
+                                      : partLine.mounted ? Format.bytes(partLine.modelData.size) : "not mounted"
+                            }
+                            Cell {
+                                visible: popup.cols.free > 0
+                                chars: popup.cols.free
+                                text: partLine.frac >= 0 ? Format.bytes(partLine.modelData.fsavail) + " free" : Format.bytes(partLine.modelData.size)
+                            }
+                            Cell {
+                                visible: popup.cols.mount > 0
+                                chars: popup.cols.mount
+                                elide: Text.ElideMiddle
+                                text: partLine.mounted ? partLine.modelData.mountpoint : partLine.modelData.path
+                            }
                         }
                     }
                 }
+            }
 
+            // Phone section: always shown floating, only when present docked.
+            Column {
+                visible: popup.phones.length > 0 || popup.floating
+                width: layout.width
+                spacing: 0
+
+                Item {
+                    width: 1
+                    height: 4
+                }
+                Header {
+                    title: "Phone"
+                    meta: popup.phone ? "MTP" + (popup.phoneMounted ? " · " + popup.phoneMount : "") : ""
+                }
+                Cell {
+                    visible: popup.phones.length === 0
+                    text: "    none · plug in and pick File transfer"
+                }
                 Repeater {
                     model: popup.phones
-                    delegate: Tile {
-                        id: phoneTile
+                    delegate: Line {
+                        id: phoneLine
                         required property var modelData
+                        rowKey: "phone:" + modelData.id
+                        glyph: popup.stateGlyph("phone", "", popup.phoneMounted)
+                        glyphColor: phoneLine.glyph === "✗" ? Theme.error : popup.phoneMounted ? Theme.accent : Theme.dimText
+                        onActivated: popup.trigger("⏎")
 
-                        width: tileGrid.tileWidth
-                        title: modelData.name || "Phone"
-                        meta: "MTP"
-                        ringText: String.fromCodePoint(0xf011c) // md-cellphone
-                        ringTextColor: Theme.accent
-                        ringTextLarge: true
-                        chipLabel: popup.busy && popup.busyPath === "phone" ? "working…" : popup.phoneMounted ? "mounted" : "connected"
-                        chipOn: popup.phoneMounted
-                        chipError: popup.errorPath === "phone"
-                        onClicked: popup.run(["open-phone"], "Mounting phone…", "phone")
-
-                        IconButton {
-                            text: String.fromCodePoint(0xf0770) // md-folder_open
-                            onTriggered: popup.run(["gui-phone"], "Opening Android File Transfer…", "phone")
+                        Cell {
+                            chars: popup.cols.name + popup.cols.fs + 1
+                            text: phoneLine.modelData.name || "Phone"
+                            color: Theme.text
                         }
-                        IconButton {
-                            text: String.fromCodePoint(0xf0989) // md-monitor_cellphone
-                            onTriggered: popup.run(["scrcpy"], "Starting scrcpy…", "phone")
-                        }
-                        IconButton {
-                            visible: popup.phoneMounted
-                            text: String.fromCodePoint(0xf0338) // md-link_off
-                            onTriggered: popup.run(["unmount-phone"], "Unmounting phone…", "phone")
+                        Cell {
+                            text: popup.phoneMounted ? "mounted" : "connected"
                         }
                     }
                 }
             }
 
-            Text {
-                visible: popup.drives.length === 0 && popup.phones.length === 0
-                width: parent.width
-                text: "No drives found"
-                color: Theme.dimText
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSize - 3
+            Item {
+                width: 1
+                height: 6
             }
 
-            Text {
+            // Running / last failed action.
+            Cell {
                 visible: popup.status.length > 0
-                width: parent.width
-                text: popup.status
-                color: popup.busy ? Theme.dimText : Theme.accent
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSize - 3
+                width: layout.width
+                text: (popup.busy ? "◌ " : "✗ ") + popup.status
+                color: popup.busy ? Theme.dimText : Theme.error
                 wrapMode: Text.Wrap
+                elide: Text.ElideNone
             }
-        }
-    }
 
-    // ── Floating: storage map + handset ──────────────────────────────────
-    Component {
-        id: floatView
-
-        Row {
-            id: floatLayout
-            spacing: 20
-
-            Column {
-                id: mapColumn
-                width: card.width - 32 - floatLayout.spacing - handset.width
-                spacing: 14
+            // The cursor row's keys.
+            Item {
+                width: layout.width
+                height: hintRow.height
 
                 Row {
-                    spacing: 10
-                    Text {
-                        id: mapTitle
-                        text: "Storage"
-                        color: Theme.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSize
-                        font.bold: true
+                    id: hintRow
+                    spacing: popup.ch * 2
+
+                    Cell {
+                        visible: popup.actions.length === 0
+                        text: "j/k move"
                     }
-                    Text {
-                        anchors.baseline: mapTitle.baseline
-                        text: {
-                            const removable = popup.disks.filter(d => d.removable).length;
-                            return popup.disks.length + (popup.disks.length === 1 ? " disk" : " disks")
-                                   + " · " + removable + " removable";
-                        }
-                        color: Theme.dimText
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSize - 4
-                    }
-                }
-
-                Repeater {
-                    model: popup.disks
-                    delegate: Column {
-                        id: diskBlock
-                        required property var modelData
-                        readonly property var widths: popup.segWidths(modelData.parts, mapColumn.width)
-
-                        width: mapColumn.width
-                        spacing: 6
-
-                        Item {
-                            width: parent.width
-                            height: 24
-
-                            Row {
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 8
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: popup.kindGlyph(diskBlock.modelData.kind)
-                                    color: Theme.dimText
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fontSize
-                                }
-                                Text {
-                                    id: diskModel
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: diskBlock.modelData.model || diskBlock.modelData.path.replace("/dev/", "")
-                                    color: Theme.text
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fontSize - 2
-                                    font.bold: true
-                                }
-                                Text {
-                                    anchors.baseline: diskModel.baseline
-                                    text: diskBlock.modelData.path + " · " + Format.bytes(diskBlock.modelData.size)
-                                          + (diskBlock.modelData.removable ? "" : " · internal")
-                                    color: Theme.dimText
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fontSize - 4
-                                }
-                            }
-
-                            TextButton {
-                                visible: diskBlock.modelData.removable
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                danger: true
-                                implicitHeight: 24
-                                radius: 6
-                                icon: String.fromCodePoint(0xf01ea) // md-eject
-                                text: "Eject"
-                                onTriggered: popup.run(["eject", diskBlock.modelData.path], "Ejecting " + diskBlock.modelData.path + "…", diskBlock.modelData.path)
-                            }
-                        }
-
-                        Row {
-                            spacing: 4
-
-                            Repeater {
-                                model: diskBlock.modelData.parts
-                                delegate: Rectangle {
-                                    id: seg
-                                    required property var modelData
-                                    required property int index
-                                    readonly property bool mounted: modelData.mountpoint.length > 0
-                                    readonly property real frac: popup.usedFrac(modelData)
-                                    readonly property string chip: popup.chipText(modelData)
-
-                                    width: diskBlock.widths[index] ?? 84
-                                    height: 56
-                                    radius: 6
-                                    clip: true
-                                    color: seg.mounted ? Theme.withAlpha(Theme.accent, 0.08) : "transparent"
-                                    border.width: 1
-                                    border.color: seg.chip === "error" ? Theme.withAlpha(popup.errorColor, 0.7)
-                                                  : seg.mounted ? Theme.withAlpha(Theme.accent, 0.45)
-                                                  : Theme.withAlpha(Theme.foreground, 0.15)
-
-                                    // Unmounted: hatched, like free space in GParted.
-                                    Canvas {
-                                        id: hatch
-                                        // Repaints on resize and on a theme switch.
-                                        readonly property color stroke: popup.trackColor
-                                        visible: !seg.mounted
-                                        anchors.fill: parent
-                                        anchors.margins: 1
-                                        onWidthChanged: requestPaint()
-                                        onStrokeChanged: requestPaint()
-                                        onPaint: {
-                                            const ctx = getContext("2d");
-                                            ctx.reset();
-                                            ctx.strokeStyle = hatch.stroke;
-                                            ctx.lineWidth = 3.5;
-                                            for (let x = -height; x < width; x += 10) {
-                                                ctx.beginPath();
-                                                ctx.moveTo(x, height);
-                                                ctx.lineTo(x + height, 0);
-                                                ctx.stroke();
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        visible: seg.frac > 0
-                                        x: 1
-                                        y: 1
-                                        width: (seg.width - 2) * Math.max(0, seg.frac)
-                                        height: seg.height - 2
-                                        radius: 5
-                                        color: seg.frac >= 0.95 ? Theme.withAlpha(popup.errorColor, 0.3) : Theme.withAlpha(Theme.accent, 0.22)
-                                    }
-
-                                    HoverHandler {
-                                        id: segHover
-                                    }
-                                    MouseArea {
-                                        id: segMa
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: popup.run(["open", seg.modelData.path], "Opening " + seg.modelData.path + "…", seg.modelData.path)
-                                    }
-
-                                    Column {
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.top: parent.top
-                                        anchors.margins: 8
-                                        anchors.topMargin: 7
-                                        spacing: 2
-
-                                        Text {
-                                            width: parent.width
-                                            textFormat: Text.StyledText
-                                            text: popup.displayName(seg.modelData)
-                                                  + "  <font color=\"" + Theme.dimText + "\">" + seg.modelData.fstype + "</font>"
-                                            color: Theme.text
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: Theme.fontSize - 3
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                        }
-                                        Text {
-                                            width: parent.width
-                                            text: seg.chip === "working…" ? "working…"
-                                                  : seg.frac >= 0 ? Format.bytes(seg.modelData.fsused) + " / " + Format.bytes(seg.modelData.fssize)
-                                                  : seg.mounted ? Format.bytes(seg.modelData.size)
-                                                  : Format.bytes(seg.modelData.size) + " · not mounted"
-                                            color: Theme.dimText
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: Theme.fontSize - 5
-                                            elide: Text.ElideRight
-                                        }
-                                        Text {
-                                            visible: seg.mounted && segHover.hovered === false
-                                            width: parent.width
-                                            text: seg.modelData.mountpoint
-                                            color: Theme.dimText
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: Theme.fontSize - 5
-                                            elide: Text.ElideMiddle
-                                        }
-                                    }
-
-                                    Row {
-                                        visible: segHover.hovered
-                                        anchors.right: parent.right
-                                        anchors.bottom: parent.bottom
-                                        anchors.margins: 6
-                                        height: 16
-                                        spacing: 10
-
-                                        IconButton {
-                                            text: String.fromCodePoint(0xf018d) // md-console
-                                            onTriggered: popup.run(["open", seg.modelData.path], "Opening " + seg.modelData.path + "…", seg.modelData.path)
-                                        }
-                                        IconButton {
-                                            visible: seg.mounted && seg.modelData.removable
-                                            text: String.fromCodePoint(0xf0338) // md-link_off
-                                            onTriggered: popup.run(["unmount", seg.modelData.path], "Unmounting…", seg.modelData.path)
-                                        }
-                                    }
-                                }
+                    Repeater {
+                        model: popup.actions
+                        delegate: Text {
+                            id: hint
+                            required property var modelData
+                            textFormat: Text.StyledText
+                            text: "<font color=\"" + Theme.accent + "\">" + modelData.key + "</font> " + modelData.label
+                            color: hintMa.containsMouse ? Theme.text : Theme.dimText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSize - 3
+                            MouseArea {
+                                id: hintMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: hint.modelData.run()
                             }
                         }
                     }
                 }
 
                 Text {
-                    visible: popup.status.length > 0
-                    width: parent.width
-                    text: popup.status
-                    color: popup.busy ? Theme.dimText : Theme.accent
+                    id: refreshHint
+                    anchors.right: parent.right
+                    textFormat: Text.StyledText
+                    text: "<font color=\"" + Theme.accent + "\">r</font> refresh"
+                    color: refreshMa.containsMouse ? Theme.text : Theme.dimText
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSize - 3
-                    wrapMode: Text.Wrap
-                }
-            }
-
-            // The phone as a handset: outline (dashed while absent), notch,
-            // home bar, and its actions on the "screen".
-            Item {
-                id: handset
-                width: 150
-                height: Math.max(300, mapColumn.height)
-
-                Shape {
-                    id: body
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.top
-                    width: 150
-                    height: 300
-                    preferredRendererType: Shape.CurveRenderer
-
-                    ShapePath {
-                        strokeColor: popup.phone ? (popup.phoneMounted ? Theme.accent : Theme.withAlpha(Theme.accent, 0.6)) : Theme.dimText
-                        strokeWidth: 1.5
-                        strokeStyle: popup.phone ? ShapePath.SolidLine : ShapePath.DashLine
-                        dashPattern: [3, 3]
-                        fillColor: popup.phone ? Theme.withAlpha(Theme.accent, 0.05) : "transparent"
-                        PathRectangle {
-                            x: 1
-                            y: 1
-                            width: body.width - 2
-                            height: body.height - 2
-                            radius: 22
-                        }
-                    }
-                }
-
-                Rectangle {
-                    anchors.horizontalCenter: body.horizontalCenter
-                    y: body.y + 11
-                    width: 34
-                    height: 6
-                    radius: 3
-                    color: popup.phone ? Theme.withAlpha(Theme.accent, 0.45) : Theme.withAlpha(Theme.foreground, 0.12)
-                }
-                Rectangle {
-                    anchors.horizontalCenter: body.horizontalCenter
-                    y: body.y + body.height - 14
-                    width: 44
-                    height: 4
-                    radius: 2
-                    color: popup.phone ? Theme.withAlpha(Theme.accent, 0.45) : Theme.withAlpha(Theme.foreground, 0.12)
-                }
-
-                Column {
-                    anchors.horizontalCenter: body.horizontalCenter
-                    y: body.y + 32
-                    width: body.width - 24
-                    spacing: 6
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: String.fromCodePoint(0xf0032) // md-android
-                        color: popup.phone ? Theme.accent : Theme.dimText
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSize + 8
-                    }
-                    Text {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: popup.phone ? (popup.phone.name || "Phone") : "No phone"
-                        color: popup.phone ? Theme.text : Theme.dimText
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSize - 3
-                        font.bold: true
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                    }
-                    Chip {
-                        visible: popup.phone !== null
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: popup.busy && popup.busyPath === "phone" ? "working…" : popup.phoneMounted ? "MTP · mounted" : "MTP · not mounted"
-                        on: popup.phoneMounted
-                        error: popup.errorPath === "phone"
-                    }
-                    Text {
-                        visible: popup.phone === null
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: "plug in and pick\nFile transfer"
-                        color: Theme.dimText
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSize - 5
-                    }
-                    Item {
-                        width: 1
-                        height: 6
-                    }
-
-                    Repeater {
-                        model: popup.phone === null ? [] : [
-                            { icon: 0xf018d, label: popup.phoneMounted ? "Open" : "Mount & open", args: ["open-phone"], msg: "Mounting phone…" },
-                            { icon: 0xf0770, label: "File transfer", args: ["gui-phone"], msg: "Opening Android File Transfer…" },
-                            { icon: 0xf0989, label: "Mirror (scrcpy)", args: ["scrcpy"], msg: "Starting scrcpy…" }
-                        ].concat(popup.phoneMounted ? [{ icon: 0xf0338, label: "Unmount", args: ["unmount-phone"], msg: "Unmounting phone…" }] : [])
-                        delegate: TextButton {
-                            required property var modelData
-                            width: parent.width
-                            implicitHeight: 24
-                            radius: 6
-                            icon: String.fromCodePoint(modelData.icon)
-                            text: modelData.label
-                            onTriggered: popup.run(modelData.args, modelData.msg, "phone")
-                        }
+                    MouseArea {
+                        id: refreshMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: DrivesState.refresh()
                     }
                 }
             }
