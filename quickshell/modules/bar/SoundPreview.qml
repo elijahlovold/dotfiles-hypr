@@ -76,8 +76,8 @@ PillPopup {
     // One flat cursor over every selectable row, top to bottom: output
     // devices (each followed by its ports), then input devices. Tracked by
     // key rather than index so a device list or port refresh doesn't move
-    // it. j/k/gg/G move, Enter picks, h/l nudge the volume and Space mutes
-    // the section the cursor is in.
+    // it. j/k/gg/G move, n/p jump between Output and Input, Enter picks,
+    // h/l nudge the volume and Space mutes the section the cursor is in.
     readonly property var entries: {
         const out = [];
         for (const n of popup.sinks) {
@@ -122,6 +122,20 @@ PillPopup {
         case "bottom":
             popup.moveCursor(popup.entries.length - 1);
             break;
+        // n/p (or N/P): jump to the other section's current default device,
+        // its first row if it has none. Only two sections, so both toggle.
+        case "next":
+        case "prev":
+        case "key:N":
+        case "key:P": {
+            const toSink = !(popup.cursorEntry?.isSink ?? false);
+            const current = toSink ? popup.sink : popup.source;
+            const target = popup.entries.findIndex(e => e.isSink === toSink && !e.port && e.node === current);
+            const first = popup.entries.findIndex(e => e.isSink === toSink);
+            if (target >= 0 || first >= 0)
+                popup.moveCursor(target >= 0 ? target : first);
+            break;
+        }
         case "left":
         case "right":
             if (node?.audio)
