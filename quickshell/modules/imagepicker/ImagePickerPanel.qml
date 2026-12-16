@@ -311,10 +311,27 @@ OverlaySurface {
                 root.currentIndex = root.rowEnd(root.currentIndex);
             } else if (event.text === "0") {
                 root.currentIndex = root.rowStart(root.currentIndex);
+            } else if (KeyHelp.matches(event)) {
+                KeyHelp.toggle();
             } else {
                 return;
             }
             event.accepted = true;
+        }
+
+        KeyHintsPill {
+            anchors.top: parent.bottom
+            anchors.topMargin: 10
+            anchors.horizontalCenter: parent.horizontalCenter
+            maxWidth: parent.width
+            hints: [
+                { key: "hjkl", label: "move" },
+                { key: "0/$", label: "row start/end" },
+                { key: "gm", label: "row middle" },
+                { key: "gg/G", label: "first/last" },
+                { key: "⏎", label: "set wallpaper" },
+                { key: "q/esc", label: "close" }
+            ]
         }
 
         Rectangle {

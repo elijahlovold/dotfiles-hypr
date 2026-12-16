@@ -581,6 +581,40 @@ OverlaySurface {
     // Prompt text for afterCloseCmd.
     property string afterCloseQuery: ""
 
+    // ── Key hints (help key, see KeyHelp) ─────────────────────────────────────
+    function keyLabel(binding) {
+        return binding === "Escape" ? "esc" : binding === "Backspace" ? "⌫" : binding === "Tab" ? "tab" : binding;
+    }
+    readonly property var keyHints: {
+        const kb = KeytreeConfig.keybindings, back = root.keyLabel(kb.back);
+        if (root.promptMode)
+            return [
+                { key: "⏎", label: "run" }, { key: "tab", label: "complete" }, { key: "↑/↓", label: "suggestions" },
+                { key: "⇧del", label: "forget" }, { key: "^u/^w", label: "clear/word" }, { key: "^v", label: "paste" },
+                { key: back, label: "cancel" }
+            ];
+        if (root.searchMode)
+            return [{ key: "type", label: "search" }, { key: "↑/↓", label: "move" }, { key: "⏎", label: "open" }, { key: back, label: "cancel" }];
+        return [
+            { key: "letter", label: "pick" }, { key: "⇧letter", label: "alt command" },
+            { key: root.keyLabel(kb.search), label: "search apps" }, { key: root.keyLabel(kb.searchBins), label: "search PATH" },
+            { key: back, label: "back" }, { key: root.keyLabel(kb.quit), label: "quit" }
+        ];
+    }
+
+    KeyHintsPill {
+        z: 10
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 48
+        anchors.horizontalCenter: parent.horizontalCenter
+        maxWidth: Math.min(900, parent.width - 80)
+        hints: root.keyHints
+        // The help key only toggles outside text entry, and not where it's
+        // one of keytree's own bindings (searchBins is "?" by default).
+        showToggle: !root.searchMode && !root.promptMode
+                    && !Object.values(KeytreeConfig.keybindings).includes(KeyHelp.key)
+    }
+
     // ── Input + view hosting (mirrors Main.qml) ───────────────────────────────
     Item {
         id: contentItem
@@ -739,6 +773,12 @@ OverlaySurface {
             }
             if (contentItem.keyMatches(event, kb.searchBins)) {
                 root.enterSearch("bins");
+                event.accepted = true;
+                return;
+            }
+            // Help key (ShellKeys.help) - unless this level binds it.
+            if (KeyHelp.matches(event) && !root.currentChildren[event.text.toLowerCase()]) {
+                KeyHelp.toggle();
                 event.accepted = true;
                 return;
             }

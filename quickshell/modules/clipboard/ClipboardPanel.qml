@@ -181,6 +181,9 @@ OverlaySurface {
             } else if (event.key === Qt.Key_U && (event.modifiers & Qt.ControlModifier)) {
                 root.filterText = "";
                 root.selectedIndex = 0;
+            } else if (root.filterText.length === 0 && KeyHelp.matches(event)) {
+                // Help key toggles hints - only before a search is typed.
+                KeyHelp.toggle();
             } else if (event.text.length > 0 && !(event.modifiers & Qt.ControlModifier)) {
                 root.filterText += event.text;
                 root.selectedIndex = 0;
@@ -188,6 +191,22 @@ OverlaySurface {
                 return;
             }
             event.accepted = true;
+        }
+
+        KeyHintsPill {
+            anchors.top: parent.bottom
+            anchors.topMargin: 10
+            anchors.horizontalCenter: parent.horizontalCenter
+            maxWidth: parent.width
+            showToggle: root.filterText.length === 0
+            hints: [
+                { key: "↑/↓", label: "move" },
+                { key: "⏎", label: "copy" },
+                { key: "del", label: "delete" },
+                { key: "type", label: "filter" },
+                { key: "^u", label: "clear" },
+                { key: "esc", label: "close" }
+            ]
         }
 
         Loader {

@@ -55,6 +55,9 @@ PillPopup {
         AgentsState.focus(agent);
     }
 
+    // Listed under the card while key hints are on (see KeyHelp).
+    keyHints: [{ key: "j/k", label: "move" }, { key: "⏎", label: "focus" }]
+
     onVimAction: (name, count) => {
         switch (name) {
         case "down":

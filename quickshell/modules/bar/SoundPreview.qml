@@ -107,6 +107,15 @@ PillPopup {
             popup.moveCursor(0);
     }
 
+    // Listed under the card while key hints are on (see KeyHelp).
+    keyHints: [
+        { key: "j/k", label: "move" },
+        { key: "n/p", label: "output/input" },
+        { key: "⏎", label: "use device" },
+        { key: "h/l", label: "volume" },
+        { key: "space", label: "mute" }
+    ]
+
     onVimAction: (name, count) => {
         const node = popup.cursorEntry ? (popup.cursorEntry.isSink ? popup.sink : popup.source) : popup.sink;
         switch (name) {

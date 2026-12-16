@@ -49,6 +49,10 @@ PillPopup {
         }
     }
 
+    // Listed under the card while key hints are on (see KeyHelp).
+    keyHints: [{ key: "j/k", label: "move" }, { key: "⏎", label: "start / open" }]
+        .concat(ScreenRecState.recent.length > 0 ? [{ key: "r", label: "recent" }] : [])
+
     onVimAction: (name, count) => {
         const last = popup.rowCount - 1;
         switch (name) {

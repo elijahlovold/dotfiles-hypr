@@ -266,7 +266,9 @@ OverlaySurface {
                 root.exporter.browse();
                 break;
             default:
-                return;
+                if (!KeyHelp.matches(event))
+                    return;
+                KeyHelp.toggle();
             }
             event.accepted = true;
         }
@@ -354,7 +356,7 @@ OverlaySurface {
 
             Rectangle {
                 width: parent.width
-                height: parent.height - timeline.height - infoRow.height - captionRow.height - hintText.height - 4 * parent.spacing
+                height: parent.height - timeline.height - infoRow.height - captionRow.height - hintBlock.height - 4 * parent.spacing
                 radius: 6
                 color: "black"
                 clip: true
@@ -543,7 +545,7 @@ OverlaySurface {
 
                     Text {
                         visible: !captionInput.text && !captionInput.activeFocus
-                        text: "t to add a caption"
+                        text: KeyHelp.shown ? "t to add a caption" : "no caption"
                         color: Theme.dimText
                         font: captionInput.font
                     }
@@ -599,19 +601,33 @@ OverlaySurface {
                 }
             }
 
+            // Key hints (help key, see KeyHelp), or export progress.
             Item {
+                id: hintBlock
                 width: parent.width
-                height: hintText.height
+                height: root.exporter.exporting ? 6 : hintText.visible ? hintText.implicitHeight : 0
 
-                Text {
+                KeyHints {
                     id: hintText
-                    visible: !root.exporter.exporting
                     width: parent.width
-                    text: "h/l seek · H/L frame · space play · i/o in/out · f fps · w width · t caption · p top/bottom · n font · v variant · -/= size · b browse · ⏎ export"
-                    color: Theme.dimText
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSize - 3
-                    wrapMode: Text.WordWrap
+                    visible: KeyHelp.shown && !root.exporter.exporting
+                    hints: [
+                        { key: "j/k", label: "recording" },
+                        { key: "h/l", label: "seek" },
+                        { key: "H/L", label: "frame" },
+                        { key: "space", label: "play" },
+                        { key: "i/o", label: "in/out" },
+                        { key: "f", label: "fps" },
+                        { key: "w", label: "width" },
+                        { key: "t", label: "caption" },
+                        { key: "p", label: "top/bottom" },
+                        { key: "n/N", label: "font" },
+                        { key: "v/V", label: "variant" },
+                        { key: "- +", label: "size" },
+                        { key: "b", label: "browse" },
+                        { key: "⏎", label: "export" },
+                        { key: "esc", label: "close" }
+                    ]
                 }
 
                 Rectangle {

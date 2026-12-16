@@ -41,6 +41,9 @@ PillPopup {
     // First `y` of a `yy`; any other key cancels it.
     property bool yankPending: false
 
+    // Listed under the card while key hints are on (see KeyHelp).
+    keyHints: [{ key: "n/p", label: "design" }, { key: "yy", label: "copy time" }]
+
     onVimAction: (name, count) => {
         const yank = name === "key:y";
         if (yank && popup.yankPending)

@@ -72,6 +72,13 @@ PillPopup {
         popup.selected = popup.devices[(i + step + popup.devices.length) % popup.devices.length].name;
     }
 
+    // Listed under the card while key hints are on (see KeyHelp).
+    keyHints: [
+        { key: "j/k", label: "move" },
+        { key: "⏎", label: "connect" },
+        { key: "h/l", label: "device" }
+    ]
+
     onVimAction: (name, count) => {
         switch (name) {
         case "down":

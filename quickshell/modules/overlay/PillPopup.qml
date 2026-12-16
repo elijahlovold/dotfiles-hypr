@@ -55,12 +55,22 @@ import qs.modules.theme
 //   onVimAction: (name, count) => { ... }   // "down", "top", "select", ...
 // TextInputs that want to keep some keys for navigation can forward them
 // with popup.handleKey(event).
+//
+// Key hints: set `keyHints: [{ key, label, run? }]` (see theme/KeyHints) and
+// the popup draws them as a line under the card, plus "esc close" and the
+// help key - only while KeyHelp.shown, which the help key (ShellKeys.help,
+// "?") toggles from any popup. List what the keys do in the popup's current
+// state; a `run` makes the hint clickable too.
 OverlaySurface {
     id: popup
 
     required property Item anchorItem
     property real cardWidth: 0
     property real cardHeight: 0
+    property var keyHints: []
+    // Card plus the hint line under it (0 while hints are hidden).
+    readonly property real hintsHeight: hintBar.visible ? Math.ceil(hintBar.implicitHeight) + 12 : 0
+    readonly property real fullHeight: popup.cardHeight + popup.hintsHeight
     default property alias content: body.data
 
     // "Keep me open" for the owning widget's hover-close timer - also true
@@ -82,9 +92,9 @@ OverlaySurface {
         if (!popup.floating)
             return 1;
         const w = popup.parent?.width ?? 0, h = popup.parent?.height ?? 0;
-        if (w <= 0 || h <= 0 || popup.cardWidth <= 0 || popup.cardHeight <= 0)
+        if (w <= 0 || h <= 0 || popup.cardWidth <= 0 || popup.fullHeight <= 0)
             return popup.floatZoom;
-        return Math.min(popup.floatZoom, 0.92 * w / popup.cardWidth, 0.92 * h / popup.cardHeight);
+        return Math.min(popup.floatZoom, 0.92 * w / popup.cardWidth, 0.92 * h / popup.fullHeight);
     }
     // Whether this popup counted itself on its pill (docked at creation).
     property bool attached: false
@@ -151,6 +161,8 @@ OverlaySurface {
         onAction: (name, count) => {
             if (name === "escape")
                 popup.close();
+            else if (name === "help")
+                KeyHelp.toggle();
             else
                 popup.vimAction(name, count);
         }
@@ -173,7 +185,7 @@ OverlaySurface {
     readonly property real neck: popup.fillet + 0.5
     // Always wide enough for a fillet + corner on both sides of the tab.
     readonly property real frameWidth: popup.floating ? Math.round(popup.cardWidth * popup.zoom) : Math.max(popup.cardWidth, (popup.pill?.width ?? 0) + 2 * (popup.fillet + popup.cornerRadius + 1))
-    readonly property real frameHeight: popup.floating ? Math.round(popup.cardHeight * popup.zoom) : popup.neck + popup.cardHeight
+    readonly property real frameHeight: popup.floating ? Math.round(popup.fullHeight * popup.zoom) : popup.neck + popup.fullHeight
 
     // Written by layout(): tab edges relative to the frame, and whether a
     // side runs straight down (no room for a fillet, e.g. the rightmost pill
@@ -407,11 +419,24 @@ OverlaySurface {
             opacity: popup.floating ? 1 : frame.reveal
 
             Item {
-                id: body
                 width: popup.cardWidth
-                height: popup.cardHeight
+                height: popup.fullHeight
                 scale: popup.zoom
                 transformOrigin: Item.TopLeft
+
+                Item {
+                    id: body
+                    width: popup.cardWidth
+                    height: popup.cardHeight
+                }
+
+                KeyHints {
+                    id: hintBar
+                    x: 16
+                    y: popup.cardHeight
+                    width: popup.cardWidth - 32
+                    hints: popup.keyHints.concat([{ key: "esc", label: "close", run: popup.close }])
+                }
             }
         }
 

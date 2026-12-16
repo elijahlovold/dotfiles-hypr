@@ -13,7 +13,6 @@ import "../common/Format.js" as Format
 //     ○ data    btrfs  ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄    —   not mounted
 //   ▸ Phone
 //     ● Pixel 8  MTP   mounted
-//    ⏎ open  u unmount  e eject                       r refresh
 //
 // ● mounted, ○ not mounted, ◌ working, ✗ last action failed. Bars are % used
 // (thin Rectangles, as in SoundPreview), red from 95%. Floating widens the
@@ -21,8 +20,9 @@ import "../common/Format.js" as Format
 //
 // Keys: j/k/gg/G move, Enter opens (mounts if needed, terminal there), u
 // unmounts, e ejects the row's disk; on the phone f = Android File Transfer,
-// m = mirror (scrcpy). r re-lists. The hint line acts on the cursor row and
-// is clickable; hovering a row moves the cursor there, clicking it opens.
+// m = mirror (scrcpy). r re-lists. With key hints on (?), the keys for the
+// cursor row are listed under the card and clickable; hovering a row moves
+// the cursor there, clicking it opens.
 // Actions run in DrivesState (scripts/hypr-usb), so they outlive the popup:
 // the ones that open a window (open, files, mirror) close it first so the
 // new window gets focus, the rest keep it open with their progress / error
@@ -147,6 +147,11 @@ PillPopup {
             out.push({ key: "e", label: "eject", run: () => popup.run(["eject", p.disk], "Ejecting " + p.disk + "…", p.disk) });
         return out;
     }
+
+    // Shown under the card while key hints are on (? toggles, see KeyHelp).
+    keyHints: [{ key: "j/k", label: "move" }]
+        .concat(popup.actions)
+        .concat([{ key: "r", label: "refresh", run: DrivesState.refresh }])
 
     function trigger(key) {
         const a = popup.actions.find(a => a.key === key);
@@ -463,6 +468,7 @@ PillPopup {
             }
 
             Item {
+                visible: popup.status.length > 0
                 width: 1
                 height: 6
             }
@@ -475,58 +481,6 @@ PillPopup {
                 color: popup.busy ? Theme.dimText : Theme.error
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
-            }
-
-            // The cursor row's keys.
-            Item {
-                width: layout.width
-                height: hintRow.height
-
-                Row {
-                    id: hintRow
-                    spacing: popup.ch * 2
-
-                    Cell {
-                        visible: popup.actions.length === 0
-                        text: "j/k move"
-                    }
-                    Repeater {
-                        model: popup.actions
-                        delegate: Text {
-                            id: hint
-                            required property var modelData
-                            textFormat: Text.StyledText
-                            text: "<font color=\"" + Theme.accent + "\">" + modelData.key + "</font> " + modelData.label
-                            color: hintMa.containsMouse ? Theme.text : Theme.dimText
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSize - 3
-                            MouseArea {
-                                id: hintMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: hint.modelData.run()
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    id: refreshHint
-                    anchors.right: parent.right
-                    textFormat: Text.StyledText
-                    text: "<font color=\"" + Theme.accent + "\">r</font> refresh"
-                    color: refreshMa.containsMouse ? Theme.text : Theme.dimText
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSize - 3
-                    MouseArea {
-                        id: refreshMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: DrivesState.refresh()
-                    }
-                }
             }
         }
     }

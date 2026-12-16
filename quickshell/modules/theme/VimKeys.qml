@@ -13,6 +13,7 @@ import QtQuick
 //   g0                          gzero
 //   $                           dollar
 //   -                           minus
+//   ShellKeys.help (?)          help  (PillPopup toggles KeyHelp with it)
 //   any other single letter     "key:<letter>"  (e.g. "key:r")
 //
 // A numeric prefix becomes the count (`5j` -> down, 5). Pending state
@@ -74,6 +75,9 @@ QtObject {
             name = "right";
             break;
         }
+
+        if (name.length === 0 && KeyHelp.matches(event))
+            name = "help";
 
         if (name.length === 0) {
             const text = event.text;

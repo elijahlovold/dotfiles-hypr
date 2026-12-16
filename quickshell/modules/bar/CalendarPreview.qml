@@ -233,6 +233,17 @@ PillPopup {
         popup.monthOffset = (date.getFullYear() - popup.todayDate.getFullYear()) * 12 + date.getMonth() - popup.todayDate.getMonth();
     }
 
+    // Listed under the card while key hints are on (see KeyHelp).
+    keyHints: [
+        { key: "hjkl", label: popup.showYear ? "move" : "day/week" },
+        { key: "w/b/e", label: "week" },
+        { key: "0/$", label: "row start/end" },
+        { key: "gg/G", label: popup.showYear ? "year start/end" : "month start/end" },
+        { key: "n/p", label: popup.showYear ? "year" : "month" },
+        { key: "g0", label: "today" },
+        { key: "⏎", label: "daily note" }
+    ].concat(popup.floating ? [{ key: "-", label: "year view" }] : [])
+
     onVimAction: (name, count) => {
         const c = popup.cursor;
         switch (name) {

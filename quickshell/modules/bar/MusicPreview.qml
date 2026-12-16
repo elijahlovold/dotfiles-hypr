@@ -92,6 +92,14 @@ PillPopup {
         return "%1:%2".arg(Math.floor(s / 60)).arg(String(s % 60).padStart(2, "0"));
     }
 
+    // Listed under the card while key hints are on (see KeyHelp).
+    keyHints: popup.player ? [
+        { key: "space", label: "play/pause" },
+        { key: "n/p", label: "track" },
+        { key: "h/l", label: "seek 5s" },
+        { key: "j/k", label: "volume" }
+    ] : []
+
     onVimAction: (name, count) => {
         if (!popup.player)
             return;

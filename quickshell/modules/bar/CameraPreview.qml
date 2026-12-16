@@ -331,6 +331,16 @@ PillPopup {
         }
     }
 
+    // Listed under the card while key hints are on (see KeyHelp).
+    keyHints: [
+        { key: "j/k", label: "move" },
+        { key: "h/l", label: "adjust" },
+        { key: "⏎", label: "toggle / pick" },
+        { key: "d", label: "default" },
+        { key: "o", label: "live" },
+        { key: "m", label: "mirror" }
+    ]
+
     onVimAction: (name, count) => {
         const e = popup.cursorEntry;
         switch (name) {

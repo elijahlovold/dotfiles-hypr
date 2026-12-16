@@ -54,6 +54,20 @@ OverlaySurface {
             }
             if (keyboardGrid.handleKeyEvent(event))
                 event.accepted = true;
+            else if (KeyHelp.matches(event)) {
+                KeyHelp.toggle();
+                event.accepted = true;
+            }
+        }
+
+        KeyHintsPill {
+            anchors.top: parent.bottom
+            anchors.topMargin: 10
+            anchors.horizontalCenter: parent.horizontalCenter
+            maxWidth: parent.width
+            hints: keyboardGrid.focusRegion === "list"
+                   ? [{ key: "j/k", label: "move" }, { key: "⏎", label: "open in editor" }, { key: "tab", label: "back to keys" }, { key: "esc", label: "close" }]
+                   : [{ key: "a–z 0–9 …", label: "show a key's binds" }, { key: "tab", label: "bind list" }, { key: "esc", label: "close" }]
         }
 
         Rectangle {
